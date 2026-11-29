@@ -98,6 +98,10 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       await page.locator('[data-view=settings]').click();
       if(width<700)await page.setViewportSize({width:320,height:950});
       await page.locator('#edit-categories').click();
+      await openGroup(majorName+'改');
+      await exact(group(majorName+'改'),'button','並び替え').click();
+      assert.match(await order.locator('h2').textContent(),new RegExp(majorName+'改'));
+      await order.locator('.dialog-heading [data-close]').click();await order.waitFor({state:'hidden'});
       await openGroup('食費');
       await exact(group('食費'),'button','食料品').click();
       assert.equal(await page.locator('#category-delete').isDisabled(),true);
@@ -114,6 +118,7 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       assert.equal(await manager.isVisible(),false);
       assert.equal(await editor.isVisible(),false);
       assert.equal(await nameField.inputValue(),'');
+      assert.ok(!(await page.locator('body').textContent()).includes(majorName+'改'));
       assert.deepEqual(errors,[]);
     }finally{await context.close();}
   }
