@@ -77,13 +77,23 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       assert.equal(await majorRow.evaluate(node=>node.nextElementSibling.querySelector('span').textContent),before);
       await exact(order,'button','保存').click();await order.waitFor({state:'hidden'});
       await manager.locator('[data-close]').click();await manager.waitFor({state:'hidden'});
-      await page.reload();await page.locator('#categories').getByText(renamed,{exact:true}).waitFor({state:'visible'});
+      const reopened=await context.newPage();
+      reopened.on('pageerror',e=>errors.push(e.message));
+      try{
+        await reopened.goto(url+'#settings');
+        await reopened.locator('#categories').getByText(renamed,{exact:true}).waitFor({state:'visible'});
+        const saved=await reopened.locator('#categories .category-group').filter({
+          has:reopened.getByText(majorName+'改',{exact:true})
+        }).locator('.category-chip').allTextContents();
+        assert.deepEqual(saved,[unused,renamed]);
+        await reopened.locator('[data-view=transactions]').click();
+        const labels=await reopened.locator('#category-filter option').allTextContents();
+        assert.equal(labels[labels.indexOf(majorName+'改')+1],before);
+      }finally{await reopened.close();}
 
       await page.locator('[data-view=transactions]').click();
       await chooseDate(page,'period','2026-09');
       const categorySelect=page.locator('#category-filter');
-      const labels=await categorySelect.locator('option').allTextContents();
-      assert.equal(labels[labels.indexOf(majorName+'改')+1],before);
       await categorySelect.selectOption({label:majorName+'改'});
       const row=page.locator('#entries tr').filter({hasText:'分類確認 '+width});
       assert.match(await row.textContent(),new RegExp(majorName+'改 / '+renamed+'.*摘要本文'));
