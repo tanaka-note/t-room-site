@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import {fixture,household} from './fixture.js';
-import {backup,emptyData} from '../src/domain.js';
+import {backup,emptyData,categoryCatalog} from '../src/domain.js';
 
 const id=()=>crypto.randomUUID();
 const migrationDir=new URL('../migrations/',import.meta.url);
@@ -83,7 +83,7 @@ test('request IDs and concurrent restore/revision checks are isolated to each ho
     assert.equal(f.db.prepare('SELECT COUNT(*) n FROM household_requests WHERE request_id=?').get(requestId).n,2);
     const restoreId=id(),body={requestId:restoreId,expectedRevision:1,backup:backup(emptyData()),householdId:'main'};
     const restored=await Promise.all([f.owner.request('/api/restore',body),f.chiharu.request('/api/restore',body)]);assert.deepEqual(restored.map(r=>r.status),[200,200]);
-    for(const client of [f.owner,f.chiharu]){assert.equal((await client.request('/api/restore',body)).status,200);assert.equal((await client.state()).revision,2);assert.deepEqual((await client.state()).data,emptyData());}
+    for(const client of [f.owner,f.chiharu]){assert.equal((await client.request('/api/restore',body)).status,200);assert.equal((await client.state()).revision,2);const data=(await client.state()).data;assert.deepEqual(data.transactions,[]);assert.equal(categoryCatalog(data).minorById.get('builtin-1-0').usage,'used');}
     assert.equal(f.db.prepare('SELECT COUNT(DISTINCT active_dataset) n FROM household_state').get().n,2);
     for(const row of f.db.prepare('SELECT s.id,d.household_id FROM household_state s JOIN household_datasets d ON d.id=s.active_dataset').all())assert.equal(row.id,row.household_id);
     assert.equal((await f.chiharu.request('/api/mutate',{requestId:id(),expectedRevision:1,operation:'transaction.save',value:entry('Stale')})).status,409);

@@ -48,7 +48,7 @@ export async function verifyEntryType(browser,url,initial,chooseDate,screens){
    await page.locator('#period-mode').selectOption('month');await page.locator('#search').fill('Sample income 1');await selected('expense',0);assert.equal(await page.locator('#empty-entries').isVisible(),true);assert.equal(await page.locator('#more-entries').isVisible(),false);
    await income.click();assert.equal(await page.locator('#search').inputValue(),'Sample income 1');assert.equal(await page.locator('#period').inputValue(),'2026-09');assert.ok((await ids()).length>0);assert.equal(await page.locator('#empty-entries').isVisible(),false);
    await page.locator('#search').fill('');const parent=state.data.categories.find(c=>c.id===category('expense')).parent;
-   await page.locator('#category-filter').selectOption(parent);await selected('income',0);await expense.click();assert.equal(await page.locator('#category-filter').inputValue(),parent);await selected('expense',200);
+   await page.locator('#category-filter').selectOption({label:parent});await selected('income',0);await expense.click();assert.equal(await page.locator('#category-filter option:checked').textContent(),parent);await selected('expense',200);
    assert.deepEqual(await comparisons(),['-¥2,050','-¥1,550','-¥2,050']);
    await page.locator('#search').fill('No matching sample');
    assert.deepEqual(await comparisons(),['¥0','¥0','¥0']);

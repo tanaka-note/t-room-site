@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyData,defaultCategories,orderedCategories,dataFromRecords,records,mutateData,backup,restoreInput,csv} from '../src/domain.js';
+import {emptyData,defaultCategories,orderedCategories,dataFromRecords,records,mutateData,backup,restoreInput,csv,categoryCatalog,protectRestoredCategories} from '../src/domain.js';
 await import('../public/asset-chart.js');
 const chart=globalThis.TRoomAssetChart;
 
@@ -20,13 +20,15 @@ test('other subcategories stay last after additions, renames, reads and backup r
   const added=data.categories.find(c=>c.name==='手土産代');
   data=mutateData(data,'category.save',{...added,name:'贈答品'});
   const expected=['交際費','飲み会','プレゼント代','御祝・御見舞・香典','特別接待交際費','会食費','贈答品','その他交際費','その他会食費'];
-  for(const categories of [orderedCategories(data.categories),dataFromRecords(records(data).reverse()).categories,orderedCategories(restoreInput(backup(data)).categories)]){
-    assert.deepEqual(categories.filter(c=>c.parent==='交際費').map(c=>c.name),expected);
+
+  for(const state of [data,dataFromRecords(records(data).reverse()),restoreInput(backup(data))]){
+    const catalog=categoryCatalog(state), children=parent=>catalog.children.get(catalog.majors.find(major=>major.name===parent).id);
+    assert.deepEqual(children('交際費').map(c=>c.name),expected);
     for(const parent of ['通信費','収入']){
-      const children=categories.filter(c=>c.parent===parent),firstOther=children.findIndex(c=>c.name.startsWith('その他'));
-      assert.ok(firstOther>0);assert.ok(children.slice(firstOther).every(c=>c.name.startsWith('その他')));
+      const rows=children(parent),firstOther=rows.findIndex(c=>c.name.startsWith('その他'));
+      assert.ok(firstOther>0);assert.ok(rows.slice(firstOther).every(c=>c.name.startsWith('その他')));
     }
-    assert.equal(categories.find(c=>c.name==='贈答品').id,added.id);
+    assert.equal(catalog.minorById.get(added.id).name,'贈答品');
   }
 });
 
@@ -62,4 +64,63 @@ test('comparisons use exact calendar offsets and never fill missing months or co
   assert.equal(chart.periodComparison(points,points[0],'all',points[0].month).value,0);
   assert.equal(chart.periodComparison(points.filter(p=>p.month!=='2026-06'),selected,'3',points[0].month).value,null);
   assert.equal(chart.periodComparison(points,selected,'36',points[0].month).value,null);
+});
+
+
+test('category IDs survive renames, moves and sorting; history survives reclassification and deletion',()=>{
+  const id=()=>crypto.randomUUID();
+  const initial=emptyData();
+  const legacy=categoryCatalog(initial), food=legacy.majors.find(major=>major.name==='食費');
+  const staple=legacy.children.get(food.id)[0];
+  assert.throws(()=>mutateData(initial,'category.delete',{id:staple.id}),/使用履歴を確認できない/);
+  const newParent={id:id(),level:'major',type:'expense',name:'嗜好品'};
+  const destination={id:id(),level:'major',type:'expense',name:'外出'};
+  const child={id:id(),parentId:newParent.id,name:'散歩'};
+  let state=mutateData(initial,'category.save',newParent);
+  state=mutateData(state,'category.save',destination);
+  state=mutateData(state,'category.save',child);
+  assert.throws(()=>mutateData(state,'category.delete',{id:newParent.id}),/中項目が残っている/);
+  const unused={id:id(),parentId:newParent.id,name:'未使用'};
+  state=mutateData(state,'category.save',unused);
+  state=mutateData(state,'category.delete',{id:unused.id});
+  assert.equal(categoryCatalog(state).minorById.has(unused.id),false);
+  const unusedMajor={id:id(),level:'major',type:'expense',name:'一時'};
+  state=mutateData(state,'category.save',unusedMajor);
+  state=mutateData(state,'category.delete',{id:unusedMajor.id});
+  assert.equal(categoryCatalog(state).majorById.has(unusedMajor.id),false);
+  const entry={id:id(),date:'2026-09-01',type:'expense',categoryId:child.id,amount:400,description:'購入先',notes:'摘要本文'};
+  state=mutateData(state,'transaction.save',entry);
+  state=mutateData(state,'category.save',{...newParent,name:'趣味の品'});
+  state=mutateData(state,'category.save',{...child,name:'散策'});
+  assert.match(csv(state),/"趣味の品","散策","摘要本文"/);
+  assert.equal(state.transactions[0].categoryId,child.id);
+  assert.equal(state.transactions[0].notes,entry.notes);
+
+  const ids=categoryCatalog(state).majors.filter(row=>row.type==='expense').map(row=>row.id).reverse();
+  assert.throws(()=>mutateData(state,'category.reorder',{scope:'expense',ids:ids.slice(1)}),{status:400});
+  state=mutateData(state,'category.reorder',{scope:'expense',ids});
+  assert.deepEqual(categoryCatalog(dataFromRecords(records(state).reverse())).majors.filter(row=>row.type==='expense').map(row=>row.id),ids);
+  state=mutateData(state,'category.save',{...child,name:'散策',parentId:destination.id});
+  assert.match(csv(state),/"外出","散策","摘要本文"/);
+  assert.throws(()=>mutateData(state,'category.delete',{id:newParent.id}),/過去に明細で使われた/);
+  state=mutateData(state,'transaction.save',{...entry,categoryId:staple.id});
+  state=mutateData(state,'transaction.delete',{id:entry.id});
+  const past=protectRestoredCategories(restoreInput(backup(initial)),state);
+  for(const id of [child.id,newParent.id,destination.id,staple.id,food.id]){
+    assert.throws(()=>mutateData(past,'category.delete',{id}),/過去に明細で使われた/);
+  }
+  assert.equal(past.transactions.length,0);
+  assert.equal(categoryCatalog(restoreInput(backup(past))).resolve(child.id).major.id,destination.id);
+});
+
+test('renamed standard categories and legacy unclassified entries keep their IDs and validate on restore',()=>{
+  const initial=emptyData();
+  const catalog=categoryCatalog(initial), original=catalog.resolve('builtin-18-0');
+  initial.transactions.push({id:crypto.randomUUID(),date:'2026-09-01',type:'expense',categoryId:'builtin-18-0',amount:50});
+  let state=mutateData(initial,'category.save',{...original.major,name:'その他の出費'});
+  state=mutateData(state,'category.save',{...original.minor,name:'分類保留'});
+  const restored=restoreInput(backup(state));
+  assert.equal(restored.transactions[0].categoryId,'builtin-18-0');
+  assert.match(csv(restored),/"その他の出費","分類保留"/);
+  assert.throws(()=>mutateData(restored,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
 });

@@ -126,3 +126,31 @@ test('key envelopes are immutable and viewer sessions cannot migrate or write ev
     const privateKey=await f.client.unlockClient(f.prf,f.vault);await assert.rejects(unwrapMaster(privateKey,other,keyScope(f.config)));
   }finally{f.close();}
 });
+
+
+test('encrypted restore preserves category usage after all of its entries were deleted',async()=>{
+  const f=await encryptedFixture();
+  try{
+    let state=await f.unlock();
+    const oldBackup=await f.ledger.backup();
+    const update=async(operation,value)=>{
+      await f.ledger.mutate(state.data,operation,value,state.revision,crypto.randomUUID());
+      state=await f.ledger.load();
+    };
+    const majorId=crypto.randomUUID(),minorId=crypto.randomUUID(),entryId=crypto.randomUUID();
+    await update('category.save',{id:majorId,level:'major',type:'expense',name:'検証用親分類'});
+    await update('category.save',{id:minorId,parentId:majorId,name:'検証用子分類'});
+    await update('transaction.save',{id:entryId,date:'2026-11-01',type:'expense',categoryId:minorId,amount:150});
+    await update('transaction.delete',{id:entryId});
+    const contents=await f.ledger.readBackup(oldBackup);
+    await f.ledger.restore(contents,state.revision,crypto.randomUUID());
+    state=await f.ledger.load();
+    assert.equal(state.data.transactions.length,0);
+    for(const id of [majorId,minorId]){
+      assert.equal(state.data.categories.find(row=>row.id===id).usage,'used');
+      await assert.rejects(f.ledger.mutate(state.data,'category.delete',{id},state.revision,crypto.randomUUID()),/過去に明細で使われた/);
+    }
+    const wire=await f.api('/data');
+    assert.doesNotMatch(JSON.stringify(wire),/検証用親分類|検証用子分類/);
+  }finally{f.close();}
+});
