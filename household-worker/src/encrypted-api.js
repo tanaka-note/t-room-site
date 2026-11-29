@@ -1,14 +1,14 @@
-import {HttpError,uuid} from './domain.js';
+import {HttpError,uuid,MAX_CATEGORY_ROWS,MAX_LEDGER_ROWS} from './domain.js';
 import {b64,keyBundle,keyConfig} from './keys.js';
 import {maintenancePlan,maintenanceStatements} from './maintenance.js';
-const limits={accounts:200,transactions:20000,categories:500,snapshots:3600,historical:3600};
+const limits={accounts:200,transactions:20000,categories:MAX_CATEGORY_ROWS,snapshots:3600,historical:3600};
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
 const hash=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(v)))),n=>n.toString(16).padStart(2,'0')).join('');
 const invalid=()=>{throw new HttpError(400,'暗号化データの形式を確認してください。');};
 const conflict=()=>{throw new HttpError(409,'別の画面で変更されています。最新の状態を読み込んでください。','conflict');};
 function identity(row){if(!row || !Object.hasOwn(limits,row.kind) || typeof row.id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(row.id))invalid();return `${row.kind}:${row.id}`;}
 function encryptedRows(rows,config){
-  if(!Array.isArray(rows) || rows.length>27900)invalid();
+  if(!Array.isArray(rows) || rows.length>MAX_LEDGER_ROWS)invalid();
   const seen=new Set();
   return rows.map(row=>{
     const id=identity(row),p=row.payload;
@@ -111,7 +111,7 @@ export async function encryptedApi(request,env,path,session,readJson,audit){
       }
     }else{
       if(current.crypto_version!==1)throw new HttpError(409,'暗号化への移行を先に完了してください。','migration_required');
-      if(!Array.isArray(body.deleted)||body.deleted.length>27900)invalid();
+      if(!Array.isArray(body.deleted)||body.deleted.length>MAX_LEDGER_ROWS)invalid();
       const all=new Map((await readRows(db,current.active_dataset)).map(r=>[identity(r),r]));
       const touched=new Set(rows.map(identity));
       for(const item of body.deleted){const key=identity(item);if(touched.has(key))invalid();touched.add(key);all.delete(key);statements.push(db.prepare('DELETE FROM household_records WHERE dataset_id=? AND kind=? AND id=?').bind(current.active_dataset,item.kind,item.id));}

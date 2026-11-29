@@ -1,4 +1,4 @@
-import { HttpError, uuid, mutateData, dataFromRecords, backup, restoreInput, csv, assetHistory } from './domain.js';
+import { HttpError, uuid, mutateData, dataFromRecords, backup, restoreInput, protectRestoredCategories, csv, assetHistory } from './domain.js';
 import {maintenancePlan,maintenanceStatements} from './maintenance.js';
 
 export async function loadLedger(env, householdId) {
@@ -46,7 +46,7 @@ export async function ledgerApi(request, env, path, session, readJson, audit) {
     await audit(env,request,session,'data_update');return json(value);
   }
   const restored = path === '/api/restore';
-  const next = restored ? restoreInput(body.backup) : mutateData(current.data,body.operation,body.value);
+  const next = restored ? protectRestoredCategories(restoreInput(body.backup),current.data) : mutateData(current.data,body.operation,body.value);
   const oldRecords=new Map(Object.entries(current.data).flatMap(([kind,rows])=>rows.map(row=>[`${kind}:${row.id}`,row])));
   const nextRows = Object.entries(next).flatMap(([kind,rows])=>rows.map(row=>({kind,id:row.id,payload:!restored&&oldRecords.get(`${kind}:${row.id}`)===row?current.serialized.get(`${kind}:${row.id}`):JSON.stringify(row)})));
   if (nextRows.reduce((size,r)=>size+new TextEncoder().encode(r.payload).length,0)>10*1024*1024) throw new HttpError(413, '保存できるデータ量の上限に達しました。');

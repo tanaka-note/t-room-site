@@ -1,3 +1,5 @@
+import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
+
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -15,7 +17,8 @@
     return date.toISOString().slice(0,7);
   }
   const nav = TroomDialogNavigation.create({key:'troomHouseholdDialogs'});
-  let data={accounts:[],transactions:[],categories:[],snapshots:[],historical:[]}, revision=0, session=null, busy=false, activity=Date.now(), confirmation=null, restoreFile=null, categoryEditMode=false;
+  let data={accounts:[],transactions:[],categories:[],snapshots:[],historical:[]}, revision=0, session=null, busy=false, activity=Date.now(), confirmation=null, restoreFile=null;
+  let classification=categoryCatalog(data), categoryParentOpen=null, categoryEditContext=null, categoryOrderScope=null;
   const editors=new Map(), channel=typeof BroadcastChannel==='function'?new BroadcastChannel('household-ledger'):null;
   let sessionGeneration=0,expiryTimer=null,cleanupPlan=null,visibleEntries=200,entryCriteria='',entryType='expense';
   const pendingRequests=new Set(),downloadUrls=new Set();
@@ -82,28 +85,33 @@
     if(caret!==null&&document.activeElement===input){const count=before.slice(0,caret).replaceAll(',','').length;let seen=0,pos=0;while(pos<input.value.length&&seen<count){if(input.value[pos]!==',')seen++;pos++;}input.setSelectionRange(pos,pos);}
   }
   document.addEventListener('input',event=>{if(event.target.matches('[data-money]')&&!event.isComposing)formatMoney(event.target);},true);
-  const categoryFor=t=>{const c=data.categories.find(c=>c.id===t.categoryId);return c?.parent==='未分類'?data.categories.find(c=>c.parent==='その他'&&c.name==='その他'):c;};
-  const visibleCategories=()=>data.categories.filter(c=>c.parent!=='未分類');
+  const categoryFor=t=>classification.resolve(t.categoryId);
   const totals=a=>a.items.reduce((sum,i)=>sum+i.amount,0);
   const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   function button(label,action,cls=''){const b=el('button',label,cls);b.type='button';b.onclick=action;return b;}
   function options(select,rows,placeholder){const old=select.value;select.replaceChildren();if(placeholder!==undefined){const o=new Option(placeholder,'');select.add(o);}for(const [value,label]of rows)select.add(new Option(label,value));if([...select.options].some(o=>o.value===old))select.value=old;}
   function field(form,name){return form.elements.namedItem(name);}
   function markDirty(){for(const [id,e]of editors){e.form.dataset.troomDirty=String($(id).open&&e.initial!==e.serialize());}document.body.dataset.troomUpdateBlock=String(busy||installPromptOpen||[...editors].some(([id,e])=>$(id).open&&e.initial!==e.serialize()));}
-  function setBusy(value){busy=value;document.body.dataset.troomUpdateBlock=String(value);for(const b of document.querySelectorAll('button'))b.disabled=value;for(const form of document.querySelectorAll('dialog form'))form.inert=value;$('restore').disabled=value||!restoreFile;assetChart?.setBusy(value);updateItemControls();updateCategoryDelete();markDirty();updateInstallState();}
+  function setBusy(value){busy=value;document.body.dataset.troomUpdateBlock=String(value);for(const b of document.querySelectorAll('button'))b.disabled=value;for(const form of document.querySelectorAll('dialog form'))form.inert=value;$('restore').disabled=value||!restoreFile;assetChart?.setBusy(value);updateItemControls();updateCategoryDelete();updateCategoryOrderControls();markDirty();updateInstallState();}
   function resetSession(broadcast=false){
     sessionGeneration++;cancelKeySharing();encryptedLedger?.clear();encryptedLedger=null;clearTimeout(expiryTimer);expiryTimer=null;
     for(const controller of pendingRequests)controller.abort();pendingRequests.clear();
     for(const url of downloadUrls)URL.revokeObjectURL(url);downloadUrls.clear();
     session=null;revision=0;visibleEntries=200;entryCriteria='';entryType='expense';data={accounts:[],transactions:[],categories:[],snapshots:[],historical:[]};assetPoints=[];chartPeriod='all';
-    confirmation=restoreFile=editingAccount=cleanupPlan=null;categoryEditMode=false;$('maintenance-summary').textContent='';$('maintenance-apply').hidden=true;
+    confirmation=restoreFile=editingAccount=cleanupPlan=null;categoryParentOpen=categoryEditContext=categoryOrderScope=null;
+    $('category-manage-list').replaceChildren();$('category-order-list').replaceChildren();$('category-edit-notice').textContent='';
+    $('category-order-title').textContent='並び替え';
+    $('entry-parent').replaceChildren();
+    document.querySelector('#entry-form [name=categoryId]').replaceChildren();
+    document.querySelector('#category-edit-form [name=parentId]').replaceChildren();
+    $('maintenance-summary').textContent='';$('maintenance-apply').hidden=true;
     nav.reset();for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
     for(const form of document.querySelectorAll('#app-view form,dialog form'))form.reset();
     for(const input of document.querySelectorAll('#app-view input:not([type=checkbox]),#app-view textarea,dialog input:not([type=checkbox]),dialog textarea')){input.value='';input.setCustomValidity('');}
     for(const e of editors.values()){e.initial='';e.id=e.requestId=null;e.expectedRevision=0;e.form.dataset.troomDirty='false';}
     $('account-items').replaceChildren();$('balance-history').replaceChildren();$('search').value='';$('period').value=today().slice(0,7);$('period-mode').value='month';
     $('restore-file').value='';$('restore-preview').textContent='';
-    for(const id of ['confirm-title','confirm-copy','confirm-error','entry-error','account-error','message'])$(id).textContent='';
+    for(const id of ['confirm-title','confirm-copy','confirm-error','entry-error','account-error','category-edit-error','category-order-error','message'])$(id).textContent='';
     render();$('account-name').textContent='';$('access-mode').textContent='';document.body.classList.remove('is-viewer');
     $('app-view').hidden=true;$('login-view').hidden=false;$('login').hidden=false;$('boot-message').textContent='パスキーを使ってログインしてください。';$('login').removeAttribute('aria-busy');$('passkey-login-label').textContent='パスキーでログイン';setBusy(false);
     if(broadcast)channel?.postMessage('session-changed');
@@ -155,8 +163,15 @@
   const entryForm=$('entry-form');
   function entryValue(){const v=formValues(entryForm);return {...v,amount:moneyNumber(field(entryForm,'amount'))};}
   const entryEditor=editor('entry-dialog','entry-form',()=>JSON.stringify(entryValue()),e=>mutate('transaction.save',{...entryValue(),id:e.id},e.expectedRevision,e.requestId));
-  function fillEntryCategories(parent){const type=field(entryForm,'type').value,cats=visibleCategories().filter(c=>c.type===type);options($('entry-parent'),[...new Set(cats.map(c=>c.parent))].map(p=>[p,p]));if(parent&&cats.some(c=>c.parent===parent))$('entry-parent').value=parent;options(field(entryForm,'categoryId'),cats.filter(c=>c.parent===$('entry-parent').value).map(c=>[c.id,c.name]));}
-  function openEntry(record){if(session?.role!=='owner'||record?.type==='transfer')return;entryForm.reset();$('entry-title').textContent=record?'インプットを編集':'インプット';field(entryForm,'date').value=record?.date||today();field(entryForm,'type').value=record?.type||'expense';const category=record?categoryFor(record):null;fillEntryCategories(category?.parent);if(record){for(const key of ['amount','description','notes'])field(entryForm,key).value=record[key]??'';field(entryForm,'categoryId').value=category?.id||'';}formatMoney(field(entryForm,'amount'));open('entry-dialog',entryEditor,record?.id);}
+  function fillEntryCategories(parentId){
+    const type=field(entryForm,'type').value;
+    const parents=classification.majors.filter(major=>major.type===type&&classification.children.get(major.id).length);
+    options($('entry-parent'),parents.map(major=>[major.id,major.name]),parents.length?undefined:'分類がありません');
+    if(parents.some(major=>major.id===parentId))$('entry-parent').value=parentId;
+    const children=classification.children.get($('entry-parent').value)||[];
+    options(field(entryForm,'categoryId'),children.map(minor=>[minor.id,minor.name]),children.length?undefined:'設定から分類を追加してください');
+  }
+  function openEntry(record){if(session?.role!=='owner'||record?.type==='transfer')return;entryForm.reset();$('entry-title').textContent=record?'インプットを編集':'インプット';field(entryForm,'date').value=record?.date||today();field(entryForm,'type').value=record?.type||'expense';const category=record?categoryFor(record):null;fillEntryCategories(category?.major.id);if(record){for(const key of ['amount','description','notes'])field(entryForm,key).value=record[key]??'';field(entryForm,'categoryId').value=category?.minor.id||'';}formatMoney(field(entryForm,'amount'));open('entry-dialog',entryEditor,record?.id);}
   field(entryForm,'type').onchange=()=>fillEntryCategories();$('entry-parent').onchange=()=>fillEntryCategories($('entry-parent').value);$('add-entry').onclick=()=>openEntry();
   const accountForm=$('account-form');
   function updateItemControls(){const rows=[...$('account-items').children];for(const [i,row]of rows.entries()){row.querySelector('[data-move=up]').disabled=busy||i===0;row.querySelector('[data-move=down]').disabled=busy||i===rows.length-1;}}
@@ -192,7 +207,7 @@
     mark.setAttribute('aria-hidden','true');label.append(mark,el('span',name));return label;
   }
   function renderCategorySummary(groups,income,expense){
-    const root=$('category-summary'),openGroups=new Set([...root.querySelectorAll('details[open]')].map(n=>JSON.stringify([n.dataset.type,n.dataset.category])));
+    const root=$('category-summary'),openGroups=new Set([...root.querySelectorAll('details[open]')].map(n=>n.dataset.categoryId));
     const byAmount=(a,b)=>Number(a.name.startsWith('その他'))-Number(b.name.startsWith('その他'))||b.total-a.total||a.name.localeCompare(b.name,'ja');
     root.replaceChildren();
     for(const [type,title,total]of [['income','収入',income],['expense','支出',expense]]){
@@ -202,8 +217,8 @@
       const values=[...groups.values()].filter(g=>g.type===type).sort(byAmount);
       if(!values.length)section.append(el('p','記録なし。','category-empty muted small'));
       for(const group of values){
-        const details=el('details',undefined,'category-stat'),summary=el('summary');details.dataset.type=type;details.dataset.category=group.name;
-        details.open=openGroups.has(JSON.stringify([type,group.name]));summary.append(categoryLabel(group.name),el('strong',money(group.total)));details.append(summary);
+        const details=el('details',undefined,'category-stat'),summary=el('summary');details.dataset.type=type;details.dataset.category=group.name;details.dataset.categoryId=group.id;
+        details.open=openGroups.has(group.id);summary.append(categoryLabel(group.name),el('strong',money(group.total)));details.append(summary);
         const list=el('ul',undefined,'category-breakdown');list.setAttribute('aria-label',`${group.name}の内訳`);
         for(const child of [...group.children.values()].sort(byAmount)){const row=el('li');row.append(categoryLabel(child.name),el('span',money(child.total),'numeric'));list.append(row);}
         details.append(list);section.append(details);
@@ -233,8 +248,8 @@
       if (!(selected || inPriorMonth || inPriorYear || earlierThisYear)) continue;
 
       const category = categoryFor(transaction);
-      const matches = (!parentFilter || category?.parent === parentFilter) &&
-        (!query || `${transaction.description} ${transaction.notes} ${category?.parent || ''} ${category?.name || ''}`
+      const matches = (!parentFilter || category?.major.id === parentFilter) &&
+        (!query || `${transaction.description} ${transaction.notes} ${category?.major.name || ''} ${category?.minor.name || ''}`
           .normalize('NFKC').toLocaleLowerCase().includes(query));
       if (selected && matches) rows.push(transaction);
       if (transaction.type === 'transfer') continue;
@@ -253,14 +268,14 @@
     let index=0,income=0,expense=0;const groups=new Map(),root=$('entries'),fragment=document.createDocumentFragment();
     for(const t of rows){const c=categoryFor(t),legacy=t.type==='transfer';if(!legacy){
         if(t.type==='income')income+=t.amount;else expense+=t.amount;
-        const name=c?.parent||'その他',key=JSON.stringify([t.type,name]);
-        if(!groups.has(key))groups.set(key,{name,type:t.type,total:0,children:new Map()});
-        const group=groups.get(key),childKey=c?.id||'other';group.total+=t.amount;
-        if(!group.children.has(childKey))group.children.set(childKey,{name:c?.name||'その他',total:0});
+        const name=c?.major.name||'その他',key=c?.major.id||t.type;
+        if(!groups.has(key))groups.set(key,{id:key,name,type:t.type,total:0,children:new Map()});
+        const group=groups.get(key),childKey=c?.minor.id||'other';group.total+=t.amount;
+        if(!group.children.has(childKey))group.children.set(childKey,{name:c?.minor.name||'その他',total:0});
         group.children.get(childKey).total+=t.amount;
       }
       if(t.type!==entryType||index++>=visibleEntries)continue;
-      const tr=el('tr');tr.dataset.id=t.id;cell(tr,t.date);cell(tr,t.description||'（未入力）','description');cell(tr,legacy?'過去の振替（集計外）':(c?.parent||'その他')+' / '+(c?.name||'その他'));cell(tr,(t.type==='income'?'＋':t.type==='expense'?'−':'')+money(t.amount),'numeric');cell(tr,t.notes,'notes');
+      const tr=el('tr');tr.dataset.id=t.id;cell(tr,t.date);cell(tr,t.description||'（未入力）','description');cell(tr,legacy?'過去の振替（集計外）':(c?.major.name||'その他')+' / '+(c?.minor.name||'その他'));cell(tr,(t.type==='income'?'＋':t.type==='expense'?'−':'')+money(t.amount),'numeric');cell(tr,t.notes,'notes');
       if(session?.role==='owner'){const actions=cell(tr,undefined,'row-actions');if(!legacy)actions.append(button('編集',()=>openEntry(t)));actions.append(button('削除',()=>{const expected=revision,id=crypto.randomUUID();ask('この明細を削除しますか？',t.date+'\n'+t.description+'\n'+money(t.amount),()=>mutate('transaction.delete',{id:t.id},expected,id));},'danger'));}
       ['日付','利用先・相手先','分類','金額','支払方法・摘要','操作'].forEach((label,i)=>{if(tr.cells[i])tr.cells[i].dataset.label=label;});fragment.append(tr);
     }
@@ -294,58 +309,193 @@
     }
     $('empty-assets').hidden=values.length>0;$('asset-record-count').textContent=`${values.length}件`;
   }
+
   function renderCategories(){
-    const groups=new Map();for(const c of visibleCategories()){if(!groups.has(c.parent))groups.set(c.parent,[]);groups.get(c.parent).push(c);}
-    const parents=[...groups.keys()].map(p=>[p,p]);options($('category-parent'),parents);options($('category-edit-parent'),parents);
-    const editing=categoryEditMode&&session?.role==='owner';$('edit-categories').textContent=editing?'編集を完了':'分類を編集';$('edit-categories').setAttribute('aria-pressed',String(editing));$('category-edit-help').hidden=!editing;
-    const root=$('categories');root.replaceChildren();
-    for(const [parent,items]of groups){
-      const row=el('div',undefined,'category-group');row.append(el('strong',parent));
-      for(const c of items){
-        const chip=editing&&!c.builtin?button(c.name,()=>openCategory(c),'category-chip category-edit-button'):el('span',c.name,'category-chip');
-        chip.dataset.categoryId=c.id;if(chip.tagName==='BUTTON')chip.setAttribute('aria-label',`${c.name}を編集`);row.append(chip);
-      }
+    const root=$('categories');
+    root.replaceChildren();
+    for(const major of classification.majors){
+      const row=el('div',undefined,'category-group');
+      row.append(el('strong',major.name));
+      for(const minor of classification.children.get(major.id))row.append(el('span',minor.name,'category-chip'));
       root.append(row);
     }
+    if($('category-manage-dialog').open)renderCategoryManager();
     updateCategoryDelete();
   }
-  function render(){options($('category-filter'),[...new Set(visibleCategories().map(c=>c.parent))].map(p=>[p,p]),'すべて');renderTransactions();renderAccounts();renderAssets();renderCategories();showView();}
+  function render(){
+    classification=categoryCatalog(data);
+    options($('category-filter'),classification.majors.map(major=>[major.id,major.name]),'すべて');
+    renderTransactions();renderAccounts();renderAssets();renderCategories();showView();
+  }
   function showView(){const view=['transactions','accounts','assets','settings'].includes(location.hash.slice(1))?location.hash.slice(1):'transactions';for(const page of document.querySelectorAll('.page'))page.hidden=page.id!==`view-${view}`;for(const b of document.querySelectorAll('[data-view]')){if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}if(view==='assets')assetChart.resize();}
   for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{if(location.hash!==`#${b.dataset.view}`)history.pushState({...history.state,householdView:b.dataset.view},'',`#${b.dataset.view}`);showView();};window.addEventListener('popstate',showView);
   for(const b of document.querySelectorAll('[data-entry-type]'))b.onclick=()=>{if(busy||entryType===b.dataset.entryType)return;entryType=b.dataset.entryType;renderTransactions();};
   $('more-entries').onclick=()=>{visibleEntries+=200;renderTransactions();};
   $('period').value=today().slice(0,7);for(const id of ['period','period-mode','category-filter'])$(id).onchange=renderTransactions;$('search').oninput=renderTransactions;
+
   const categoryForm=$('category-edit-form');
-  const categoryEditor=editor('category-edit-dialog','category-edit-form',()=>JSON.stringify(formValues(categoryForm)),e=>mutate('category.save',{id:e.id,...formValues(categoryForm)},e.expectedRevision,e.requestId),id=>{
-    const origin=[...$('categories').querySelectorAll('button')].find(b=>b.dataset.categoryId===id);
-    (origin||$('edit-categories')).focus({preventScroll:true});
+  const categoryTypeNames={income:'収入',expense:'支出'};
+  function focusCategoryAction(key,type='expense'){
+    // The shared dialog manager restores the parent scroll position and its default focus first.
+    queueMicrotask(()=>{
+      if(!$('category-manage-dialog').open)return;
+      const list=$('category-manage-list');
+      const origin=[...list.querySelectorAll('[data-category-action]')].find(node=>node.dataset.categoryAction===key);
+      (origin||list.querySelector('[data-category-action="add-'+type+'"]'))?.focus({preventScroll:true});
+    });
+  }
+  const categoryEditor=editor('category-edit-dialog','category-edit-form',()=>JSON.stringify(formValues(categoryForm)),e=>{
+    const {major,type}=categoryEditContext;
+    return mutate('category.save',{id:e.id,...formValues(categoryForm),...(major?{level:'major',type}:{})},e.expectedRevision,e.requestId);
+  },id=>{
+    const {parentId,origin,type}=categoryEditContext;
+    const minor=classification.minorById.get(id);
+    focusCategoryAction(minor?.parentId===parentId&&minor?'edit-'+id:origin,type);
+    categoryEditContext=null;
   });
+
   function updateCategoryDelete(){
-    const record=data.categories.find(c=>c.id===categoryEditor.id),used=record&&data.transactions.some(t=>t.categoryId===record.id);
-    $('category-delete').disabled=busy||!record||record.builtin||used;
-    $('category-delete-reason').textContent=used?'明細で使用中のため削除できません。':'';
+    const id=categoryEditor.id;
+    const record=classification.majorById.get(id)||classification.minorById.get(id);
+    const reason=categoryDeleteReason(record,Boolean(classification.children.get(id)?.length));
+    $('category-delete-section').hidden=!record;
+    $('category-delete').disabled=busy||!record||Boolean(reason);
+    $('category-delete-reason').textContent=reason;
   }
-  function openCategory(record){
-    if(busy||session?.role!=='owner'||record.builtin)return;
-    categoryForm.reset();field(categoryForm,'parent').value=record.parent;field(categoryForm,'name').value=record.name;
-    open('category-edit-dialog',categoryEditor,record.id);updateCategoryDelete();
+  function updateCategoryEditNotice(){
+    const record=classification.minorById.get(categoryEditor.id)||classification.majorById.get(categoryEditor.id);
+    const moved=record?.parentId && record.parentId!==field(categoryForm,'parentId').value;
+    $('category-edit-notice').textContent=record?.usage==='used' ? (moved
+      ? '大項目を変えると、過去の明細も移動先の大項目で集計されます。'
+      : '名前を変えると、過去の明細にも反映されます。') : '';
   }
-  $('edit-categories').onclick=()=>{if(busy||session?.role!=='owner')return;categoryEditMode=!categoryEditMode;renderCategories();};
+  field(categoryForm,'parentId').addEventListener('change',updateCategoryEditNotice);
+  function openCategory({record,major=false,type,parentId,origin}){
+    if(busy||session?.role!=='owner')return;
+    categoryEditContext={major,type,parentId,origin};
+    categoryForm.reset();
+    const label=major?'大項目':'中項目', parentSelect=field(categoryForm,'parentId');
+    $('category-edit-title').textContent=label+(record?'を編集':'を追加');
+    $('category-name-label').textContent=label+'の名前';
+    $('category-parent-field').hidden=major;
+    $('category-name-field').classList.toggle('wide',major);
+    parentSelect.disabled=major;
+    options(parentSelect,classification.majors.filter(row=>row.type===type).map(row=>[row.id,row.name]));
+    parentSelect.value=parentId||'';
+    const name=field(categoryForm,'name');
+    name.maxLength=major?50:60;
+    name.value=record?.name||'';
+    open('category-edit-dialog',categoryEditor,record?.id);
+    name.focus();
+    updateCategoryDelete();
+    updateCategoryEditNotice();
+  }
+  function categoryAction(label,key,action){
+    const control=button(label,action);
+    control.dataset.categoryAction=key;
+    control.disabled=busy;
+    return control;
+  }
+
+  function renderCategoryManager(){
+    const root=$('category-manage-list');
+    root.replaceChildren();
+    for(const [type,title] of Object.entries(categoryTypeNames)){
+      const parents=classification.majors.filter(major=>major.type===type);
+      const section=el('section',undefined,'category-manage-section'), heading=el('div',undefined,'category-manage-heading');
+      heading.append(el('h3',title));
+      if(parents.length>1)heading.append(categoryAction('並び替え','order-'+type,()=>openCategoryOrder(type,parents,title+'の大項目')));
+      section.append(heading);
+      for(const major of parents){
+        const group=el('details',undefined,'category-manage-group'), children=classification.children.get(major.id);
+        group.name='household-major';
+        group.open=major.id===categoryParentOpen;
+        group.addEventListener('toggle',()=>{
+          if(!group.isConnected)return;
+          if(group.open)categoryParentOpen=major.id;
+          else if(categoryParentOpen===major.id)categoryParentOpen=null;
+        });
+        const summary=el('summary',major.name);summary.dataset.categoryAction='group-'+major.id;group.append(summary);
+        const actions=el('div',undefined,'category-manage-actions');
+        actions.append(categoryAction('大項目を編集','edit-'+major.id,()=>openCategory({record:major,major:true,type,origin:'group-'+major.id})));
+        if(children.length>1)actions.append(categoryAction('並び替え','order-'+major.id,()=>openCategoryOrder(major.id,children,major.name+'の中項目')));
+        group.append(actions);
+        const list=el('ul',undefined,'category-manage-minors');
+        for(const minor of children){
+          const li=el('li');
+          li.append(categoryAction(minor.name,'edit-'+minor.id,()=>openCategory({record:minor,type,parentId:major.id,origin:'group-'+major.id})));
+          list.append(li);
+        }
+        if(children.length)group.append(list);
+        group.append(categoryAction('＋ 中項目を追加','add-'+major.id,()=>openCategory({type,parentId:major.id,origin:'add-'+major.id})));
+        section.append(group);
+      }
+      section.append(categoryAction('＋ 大項目を追加','add-'+type,()=>openCategory({major:true,type,origin:'add-'+type})));
+      root.append(section);
+    }
+  }
+  nav.register('category-manage-dialog',{blocked:()=>busy,guard:()=>!busy,onClose:()=>{
+    categoryParentOpen=null;
+    $('category-manage-list').replaceChildren();
+  }});
+  $('edit-categories').onclick=()=>{
+    if(busy||session?.role!=='owner')return;
+    renderCategoryManager();
+    nav.open('category-manage-dialog');
+  };
+
   $('category-delete').onclick=()=>{
     if($('category-delete').disabled)return;
-    const record=data.categories.find(c=>c.id===categoryEditor.id),expected=categoryEditor.expectedRevision,requestId=crypto.randomUUID();
-    ask('分類を削除しますか？',record.name,async()=>{
-      await mutate('category.delete',{id:record.id},expected,requestId);
+    const id=categoryEditor.id,record=classification.majorById.get(id)||classification.minorById.get(id);
+    const expected=categoryEditor.expectedRevision,requestId=crypto.randomUUID();
+    ask('この分類を削除しますか？',record.name,async()=>{
+      await mutate('category.delete',{id},expected,requestId);
       await nav.close('confirm-dialog',{force:true});setBusy(false);await nav.close('category-edit-dialog',{force:true});
     });
   };
-  $('category-form').onsubmit=async event=>{event.preventDefault();if(busy||session?.role!=='owner')return;const generation=sessionGeneration,value={id:crypto.randomUUID(),...formValues($('category-form'))};setBusy(true);try{await mutate('category.save',value);currentGeneration(generation);$('category-form').reset();}catch(error){report(error,'message',generation);}finally{if(generation===sessionGeneration)setBusy(false);}};
+
+  const categoryOrderList=$('category-order-list');
+  const categoryOrderValue=()=>[...categoryOrderList.children].map(row=>row.dataset.id);
+  const categoryOrderEditor=editor('category-order-dialog','category-order-form',()=>JSON.stringify(categoryOrderValue()),
+    e=>mutate('category.reorder',{scope:categoryOrderScope,ids:categoryOrderValue()},e.expectedRevision,e.requestId),
+    ()=>{focusCategoryAction('order-'+categoryOrderScope);categoryOrderScope=null;categoryOrderList.replaceChildren();});
+  function updateCategoryOrderControls(){
+    for(const row of categoryOrderList.children){
+      row.querySelector('[data-move=up]').disabled=busy||!row.previousElementSibling;
+      row.querySelector('[data-move=down]').disabled=busy||!row.nextElementSibling;
+    }
+  }
+  function openCategoryOrder(scope,items,title){
+    if(busy||session?.role!=='owner')return;
+    categoryOrderScope=scope;
+    $('category-order-title').textContent=title+'を並び替え';
+    categoryOrderList.replaceChildren();
+    for(const item of items){
+      const row=el('li');row.dataset.id=item.id;row.append(el('span',item.name));
+      const actions=el('div',undefined,'category-order-actions');
+      for(const [direction,glyph,label] of [['up','↑','上へ移動'],['down','↓','下へ移動']]){
+        const move=button(glyph,()=>{
+          const sibling=direction==='up'?row.previousElementSibling:row.nextElementSibling;
+          if(!sibling||busy)return;
+          if(direction==='up')sibling.before(row);else sibling.after(row);
+          categoryOrderEditor.requestId=null;
+          updateCategoryOrderControls();markDirty();
+          (move.disabled?row.querySelector('button:not(:disabled)'):move).focus({preventScroll:true});
+        });
+        move.dataset.move=direction;move.setAttribute('aria-label',item.name+'を'+label);
+        actions.append(move);
+      }
+      row.append(actions);categoryOrderList.append(row);
+    }
+    updateCategoryOrderControls();
+    open('category-order-dialog',categoryOrderEditor);
+  }
   async function download(path,filename){if(busy)return;const generation=sessionGeneration;setBusy(true);try{const blob=encryptedLedger?new Blob([path==='/backup'?JSON.stringify(await encryptedLedger.backup()):encryptedLedger.csv(data)],{type:path==='/backup'?'application/json':'text/csv;charset=utf-8'}):await api(path,undefined,true);currentGeneration(generation);const url=URL.createObjectURL(blob),a=el('a');downloadUrls.add(url);a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>{URL.revokeObjectURL(url);downloadUrls.delete(url);},10000);}catch(error){report(error,'message',generation);}finally{if(generation===sessionGeneration)setBusy(false);}};
   $('export-csv').onclick=()=>download('/export.csv',`家計簿-明細-${today()}.csv`);$('export-backup').onclick=()=>download('/backup',`家計簿-バックアップ-${today()}.json`);
   $('restore-file').onchange=async()=>{const generation=sessionGeneration;restoreFile=null;$('restore').disabled=true;$('restore-preview').textContent='';const file=$('restore-file').files[0];if(!file)return;try{if(file.size>(session?.cryptoRequired?32:12)*1024*1024)throw new Error('バックアップのファイルサイズが上限を超えています。');let value=JSON.parse(await file.text());if(encryptedLedger)value={format:'troom-household',version:2,data:await encryptedLedger.readBackup(value)};currentGeneration(generation);if(value.format!=='troom-household'||![1,2].includes(value.version)||!value.data)throw new Error('家計簿のバックアップファイルを選んでください。');for(const key of ['accounts','transactions','snapshots','historical','categories'])if(!Array.isArray(value.data[key]))throw new Error('バックアップの形式を確認してください。');restoreFile=value;$('restore-preview').textContent=`口座 ${value.data.accounts.length}件・明細 ${value.data.transactions.length}件・月末記録 ${value.data.snapshots.length+value.data.historical.length}件`;$('restore').disabled=false;}catch(error){report(error,'restore-preview',generation);}};
   $('maintenance-preview').onclick=async()=>{if(busy)return;const generation=sessionGeneration;setBusy(true);try{const plan=await api('/maintenance/preview');currentGeneration(generation);cleanupPlan=plan;$('maintenance-summary').textContent=`90日以上前の再送履歴: ${plan.requestCount}件、30日以上前の未使用世代: ${plan.datasetCount}世代（${plan.recordCount}件）。1回の上限は履歴1,000件・10世代です。`;$('maintenance-apply').hidden=!plan.requestCount&&!plan.datasetCount;}catch(error){report(error,'message',generation);}finally{if(generation===sessionGeneration)setBusy(false);}};
   $('maintenance-apply').onclick=()=>{if(!cleanupPlan||busy)return;const plan=cleanupPlan,requestId=crypto.randomUUID();ask('古い履歴を整理しますか？',$('maintenance-summary').textContent+' 整理した履歴と未使用世代は元に戻せません。',async()=>{await api('/maintenance',{requestId,expectedRevision:plan.revision,planFingerprint:plan.planFingerprint,confirmCleanup:true});cleanupPlan=null;$('maintenance-apply').hidden=true;$('maintenance-summary').textContent='整理しました。';await load();channel?.postMessage('changed');});};
-  $('restore').onclick=()=>{if(!restoreFile||busy)return;const saved=restoreFile,expected=revision,id=crypto.randomUUID();ask('バックアップを復元しますか？',`${$('restore-preview').textContent}\n現在の家計データを、このバックアップの内容へ切り替えます。`,async()=>{if(encryptedLedger)await encryptedLedger.restore(saved.data,expected,id);else await api('/restore',{requestId:id,expectedRevision:expected,backup:saved});restoreFile=null;$('restore-file').value='';$('restore-preview').textContent='';await load();channel?.postMessage('changed');});};
+  $('restore').onclick=()=>{if(!restoreFile||busy)return;const saved=restoreFile,expected=revision,id=crypto.randomUUID();ask('バックアップを復元しますか？',`${$('restore-preview').textContent}\n現在の家計データを、このバックアップの内容へ切り替えます。削除保護のある分類は引き継ぎます。`,async()=>{if(encryptedLedger)await encryptedLedger.restore(saved.data,expected,id);else await api('/restore',{requestId:id,expectedRevision:expected,backup:saved});restoreFile=null;$('restore-file').value='';$('restore-preview').textContent='';await load();channel?.postMessage('changed');});};
   $('login').onclick=async()=>{if(busy)return;const generation=sessionGeneration;let auth,issued=false;$('login-error').textContent='';$('passkey-login-label').textContent='確認中…';setBusy(true);try{auth=await TRoomPasskeys.authenticate('household',links=>TRoomPasskeys.chooseLinkDialog(links,'household'));currentGeneration(generation);showSession(await api('/passkey/handoff',{handoffToken:auth.handoff.handoffToken}));issued=true;channel?.postMessage('session-changed');if(session.cryptoRequired){if(!auth.prfOutput)throw new Error('この環境ではパスキーによる暗号鍵の解除を利用できません。対応するブラウザでお試しください。');$('boot-message').textContent='家計データを安全に準備しています…';await prepareEncryption(auth.prfOutput);}await load();}catch(error){if(generation===sessionGeneration&&issued){await api('/logout',{}).catch(()=>{});if(generation===sessionGeneration){resetSession();$('login-error').textContent=error.message;}}else report(error,'login-error',generation);}finally{auth?.prfOutput?.fill(0);if(generation===sessionGeneration){$('passkey-login-label').textContent='パスキーでログイン';setBusy(false);}}};
   $('logout').onclick=async()=>{if(busy)return;setBusy(true);try{await api('/logout',{});}catch(error){if(!error.discarded)$('login-error').textContent='ログアウトの通信を完了できませんでした。この画面の家計データは消去しました。';}finally{resetSession(true);}};
   $('refresh').onclick=async()=>{const generation=sessionGeneration;setBusy(true);try{await load(true);}catch(error){report(error,'message',generation);}finally{if(generation===sessionGeneration)setBusy(false);}};

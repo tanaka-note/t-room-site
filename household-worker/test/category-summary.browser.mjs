@@ -29,7 +29,7 @@ export async function verifyCategorySummary(browser,url,initial,chooseDate,scree
    await page.locator('#period-mode').selectOption('year');assert.deepEqual(await names(),['交通費','食費','日用品','住宅']);assert.equal((await amounts())[0],yen(13000));assert.notEqual(await food.getAttribute('open'),null);
    await page.locator('#period-mode').selectOption('month');await page.locator('#search').fill('外食');assert.deepEqual(await names(),['食費']);assert.deepEqual(await childAmounts('食費'),[yen(3900)]);assert.equal((await food.locator('summary>strong').textContent()).normalize('NFKC'),yen(3900));
    await page.locator('#search').fill('Other sample');assert.deepEqual(await names(),['住宅']);
-   await page.locator('#search').fill('');await page.locator('#category-filter').selectOption('食費');assert.deepEqual(await names(),['食費']);assert.deepEqual(await amounts(),[yen(4000)]);
+   await page.locator('#search').fill('');await page.locator('#category-filter').selectOption({label:'食費'});assert.deepEqual(await names(),['食費']);assert.deepEqual(await amounts(),[yen(4000)]);
    await page.locator('#search').fill('No matching sample');assert.deepEqual(await names(),[]);assert.equal(await page.locator('#category-summary .category-empty').count(),2);
    await page.locator('#search').fill('');await page.locator('#category-filter').selectOption('');
 

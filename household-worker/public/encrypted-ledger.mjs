@@ -30,7 +30,7 @@ const validKeys=keys=>keys?.aes instanceof CryptoKey && keys.aes.extractable===f
 export function createEncryptedLedger(api,session) {
   const config=session.keyBundle;
   const cacheId=config?`${session.sessionContext}|${keyScope(config)}`:null;
-  let keys=null,epoch=0,lastRows=[],decoded=new Map(),sharedAt=0,sharing=null;const requests=new Map();
+  let keys=null,epoch=0,lastRows=[],lastData=null,decoded=new Map(),sharedAt=0,sharing=null;const requests=new Map();
   const check=token=>{if(token!==epoch)throw Object.assign(new Error('ログイン状態が変わりました。'),{discarded:true});};
   async function map(items,fn,token=epoch){
     const result=[];
@@ -42,7 +42,7 @@ export function createEncryptedLedger(api,session) {
   function size(data){if(new TextEncoder().encode(JSON.stringify(data)).length>10*1024*1024)throw new Error('保存できるデータ量の上限に達しました。');}
   async function encode(data,token=epoch){validate(data);size(data);return map(plainRows(data),r=>encryptRow(keys,config,r.kind,r.value),token);}
   async function decode(rows,sourceKeys=keys,sourceConfig=config,token=epoch){
-    if(!Array.isArray(rows)||rows.length>27900)throw new Error('バックアップの形式・件数を確認してください。');
+    if(!Array.isArray(rows)||rows.length>domain.MAX_LEDGER_ROWS)throw new Error('バックアップの形式・件数を確認してください。');
     const seen=new Set(),nextCache=new Map();
     const values=await map(rows,async r=>{
       if(!kinds.includes(r.kind)||seen.has(identity(r)))throw new Error('記録が重複しているか、形式が不正です。');seen.add(identity(r));
@@ -119,7 +119,7 @@ export function createEncryptedLedger(api,session) {
     if(!keys)await unlock();check(token);
     const result=await api('/data');check(token);
     if(result.encrypted!==true||result.keyId!==config.keyId||!Number.isSafeInteger(result.revision))throw new Error('暗号化データを確認できません。');
-    const data=await decode(result.records,keys,config,token);check(token);lastRows=result.records;
+    const data=await decode(result.records,keys,config,token);check(token);lastRows=result.records;lastData=data;
     return {data,revision:result.revision,assetHistory:domain.assetHistory(data)};
   }
   async function mutate(data,operation,value,expectedRevision,requestId){
@@ -162,7 +162,9 @@ export function createEncryptedLedger(api,session) {
   }
   return {unlock,load,refreshSharedKeys,mutate,backup,readBackup,
     csv:data=>domain.csv(data),
-    restore:(data,expectedRevision,requestId)=>send('/restore',requestId,expectedRevision,async()=>({records:await encode(data)}),JSON.stringify({data,expectedRevision})),
-    clear(){epoch++;keys=null;lastRows=[];decoded.clear();requests.clear();if(cacheId)cache('delete',cacheId);}
+    restore:(data,expectedRevision,requestId)=>send('/restore',requestId,expectedRevision,async()=>({
+      records:await encode(lastData ? domain.protectRestoredCategories(data,lastData) : data)
+    }),JSON.stringify({data,expectedRevision})),
+    clear(){epoch++;keys=null;lastRows=[];lastData=null;decoded.clear();requests.clear();if(cacheId)cache('delete',cacheId);}
   };
 }

@@ -58,6 +58,146 @@ export function defaultCategories() {
 export function emptyData() {
   return { accounts: [], transactions: [], snapshots: [], historical: [], categories: defaultCategories() };
 }
+
+export const MAX_CATEGORY_ROWS = 1502;
+export const MAX_LEDGER_ROWS = 28902;
+const CATEGORY_LIMIT = 500;
+const uncategorizedId = 'builtin-18-0';
+const otherId = 'builtin-17-4';
+const defaultMajors = Object.keys(definitions).slice(0,-1).map((name,index)=>({
+  id: 'major-' + index, level: 'major', name, type: name === '収入' ? 'income' : 'expense', usage: 'unknown'
+}));
+const presetMajors = new Map(defaultMajors.map(row=>[row.name,row]));
+const presetMajorOrder = new Map(CATEGORY_ORDER.filter(name=>presetMajors.has(name)).map((name,index)=>[presetMajors.get(name).id,index]));
+const presetMajorIds = new Set(defaultMajors.map(row=>row.id));
+const standardMinors = new Map(defaultCategories().map(row=>[row.id,row]));
+const categoryTypes = ['income','expense'];
+const isModern = rows=>rows.some(row=>row?.level || row?.parentId);
+const compareCategoryId = (a,b)=>a.id.localeCompare(b.id);
+const usageRank = {unused:0,unknown:1,used:2};
+const categoryError = () => new HttpError(400,'分類の形式・参照を確認してください。');
+const orderId = scope=>'category-order-'+scope;
+const minorOrder = (a,b)=>Number(a.name.startsWith('その他'))-Number(b.name.startsWith('その他'))
+  || Number(standardMinors.has(b.id))-Number(standardMinors.has(a.id))
+  || (standardMinors.has(a.id)&&standardMinors.has(b.id) ? Number(a.id.split('-').at(-1))-Number(b.id.split('-').at(-1)) : a.name.localeCompare(b.name,'ja'))
+  || a.id.localeCompare(b.id);
+
+function scopeOrder(rows, ordered, fallback) {
+  const rank = new Map(ordered?.map((id,index)=>[id,index]));
+  return rows.sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity)||fallback(a,b));
+}
+
+export function categoryCatalog(data) {
+  const rows = data.categories, modern = isModern(rows);
+  const majorRows = modern ? rows.filter(row=>row.level==='major') : rows.length ? defaultMajors : [];
+  const orders = new Map(rows.filter(row=>row.level==='order').map(row=>[row.scope,row.ids]));
+  const hidden = new Set(rows.filter(row=>!row.parentId && row.parent==='未分類').map(row=>row.id));
+  const minors = new Map(rows.filter(row=>!row.level && !hidden.has(row.id)).map(row=>[row.id,
+    row.parentId ? row : {...row,parentId:presetMajors.get(row.parent)?.id,usage:'unknown'}
+  ]));
+  const used = new Set();
+  for (const category of minors.values()) if (category.usage==='used') used.add(category.parentId);
+  for (const transaction of data.transactions) {
+    const category = minors.get(hidden.has(transaction.categoryId) ? otherId : transaction.categoryId);
+    if (category) { used.add(category.id); used.add(category.parentId); }
+  }
+  const withUsage = row=>used.has(row.id) && row.usage!=='used' ? {...row,usage:'used'} : row;
+  const majors = categoryTypes.flatMap(type=>scopeOrder(majorRows.filter(row=>row.type===type),orders.get(type),(a,b)=>{
+    return (presetMajorOrder.get(a.id)??Infinity)-(presetMajorOrder.get(b.id)??Infinity)||a.name.localeCompare(b.name,'ja')||a.id.localeCompare(b.id);
+  })).map(withUsage);
+  const majorById = new Map(majors.map(row=>[row.id,row]));
+  const minorById = new Map([...minors.values()].map(row=>[row.id,withUsage(row)]));
+  const children = new Map(majors.map(row=>[row.id,[]]));
+  for (const row of minorById.values()) children.get(row.parentId)?.push(row);
+  for (const [parentId,items] of children) scopeOrder(items,orders.get(parentId),minorOrder);
+  return {majors,majorById,minorById,children,resolve(id){
+    const minor = minorById.get(hidden.has(id) ? otherId : id);
+    const major = majorById.get(minor?.parentId);
+    return minor && major ? {minor,major} : null;
+  }};
+}
+
+function categoryChildren(catalog,scope) {
+  return categoryTypes.includes(scope) ? catalog.majors.filter(row=>row.type===scope) : catalog.children.get(scope);
+}
+
+function saveUsage(rows,catalog,id,upsert) {
+  const found = catalog.resolve(id);
+  if (!found) return;
+  const {major,minor} = found;
+  if (rows.find(row=>row.id===major.id)?.usage!=='used') upsert(rows,{...major,usage:'used'});
+  if (rows.find(row=>row.id===minor.id)?.usage!=='used') upsert(rows,{id:minor.id,parentId:minor.parentId,name:minor.name,type:major.type,usage:'used'});
+}
+
+export function categoryDeleteReason(row,hasChildren=false) {
+  if (!row) return '';
+  if (row.usage==='used') return '過去に明細で使われたため削除できません。';
+  if (row.usage==='unknown') return '導入前の使用履歴を確認できないため削除できません。';
+  if (row.id===otherId) return '過去の未分類明細の表示に使うため削除できません。';
+  return hasChildren ? '中項目が残っているため削除できません。' : '';
+}
+
+function saveOrder(rows,scope,ids,upsert) {
+  upsert(rows,{id:orderId(scope),level:'order',scope,ids});
+}
+
+function mutateCategory(next,operation,value,upsert) {
+  const rows = next.categories, catalog = categoryCatalog(next);
+  const existing = catalog.majorById.get(value?.id) || catalog.minorById.get(value?.id);
+  const scopeOf = row=>row.level==='major' ? row.type : row.parentId;
+  const idsIn = scope=>categoryChildren(catalog,scope).map(row=>row.id);
+  const materialize = ()=>{if (!isModern(rows)) for (const row of catalog.majors) upsert(rows,row);};
+  if (operation==='category.delete') {
+    if (!existing) { uuid(value?.id); return; }
+    const reason = categoryDeleteReason(existing,Boolean(catalog.children.get(existing.id)?.length));
+    if (reason) throw new HttpError(400,reason);
+    materialize();
+    const scope = scopeOf(existing);
+    next.categories = rows.filter(row=>row.id!==existing.id && row.id!==orderId(existing.id));
+    saveOrder(next.categories,scope,idsIn(scope).filter(id=>id!==existing.id),upsert);
+    return;
+  }
+  if (operation==='category.reorder') {
+    const scope = value?.scope, siblings = categoryChildren(catalog,scope), ids = value?.ids;
+    if (!siblings || !Array.isArray(ids) || ids.length!==siblings.length || new Set(ids).size!==ids.length || siblings.some(row=>!ids.includes(row.id))) throw categoryError();
+    materialize();
+    saveOrder(rows,scope,ids,upsert);
+    return;
+  }
+
+  const major = value?.level==='major';
+  const id = existing?.id ?? uuid(value?.id);
+  if (existing && major!==(existing.level==='major')) throw categoryError();
+  const parent = major ? null : catalog.majorById.get(value.parentId ?? presetMajors.get(value.parent)?.id);
+  const type = major ? existing?.type ?? value.type : parent?.type;
+  if (!categoryTypes.includes(type) || (existing && type!==existing.type)) throw new HttpError(400,'収入・支出をまたいで分類を移動できません。');
+  const name = text(value.name,major ? 50 : 60,major ? '大項目' : '中項目');
+  const usage = existing?.usage ?? 'unused';
+  const row = major ? {id,level:'major',name,type,usage} : {id,parentId:parent.id,name,type,usage};
+  const scope = scopeOf(row), siblings = categoryChildren(catalog,scope);
+  if (siblings.some(other=>other.id!==id && normalizedName(other.name)===normalizedName(name))) throw new HttpError(400,'同じ分類が登録されています。');
+  if (!existing && (major ? catalog.majors.length : rows.filter(category=>!category.level).length)>=CATEGORY_LIMIT) throw new HttpError(400,'登録件数の上限に達しました。');
+  materialize();
+  if (!existing || scope!==scopeOf(existing)) {
+    // Preserve an explicit order. Otherwise additions follow the initial category order.
+    if (rows.some(row=>row.id===orderId(scope)) || existing) saveOrder(rows,scope,[...idsIn(scope),id],upsert);
+    if (existing && rows.some(row=>row.id===orderId(scopeOf(existing)))) {
+      const previousScope=scopeOf(existing);
+      saveOrder(rows,previousScope,idsIn(previousScope).filter(item=>item!==id),upsert);
+    }
+    if (usage!=='unused') {
+      const merged = usageRank[parent.usage]>usageRank[usage] ? parent.usage : usage;
+      upsert(rows,{...parent,usage:merged});
+      const previousParent=catalog.majorById.get(existing?.parentId);
+      if (previousParent?.usage==='used') upsert(rows,previousParent);
+    }
+  }
+  if (existing && scope===scopeOf(existing) && name!==existing.name && !rows.some(row=>row.id===orderId(scope))) saveOrder(rows,scope,idsIn(scope),upsert);
+  upsert(rows,row);
+}
+
+const normalizedName = name=>name.normalize('NFKC').toLocaleLowerCase('ja');
+
 export function accountInput(input) {
   const items = input?.items;
   if (!Array.isArray(items) || !items.length || items.length > 100) throw new HttpError(400, '口座の内訳は1〜100件で入力してください。');
@@ -120,12 +260,12 @@ export function assetHistory(data, today = jstDate()) {
   }
   return [...result.values()].sort((a,b)=>a.month.localeCompare(b.month));
 }
-export function transactionInput(input, data) {
+export function transactionInput(input, data, categories) {
   if (!['income', 'expense', 'transfer'].includes(input?.type)) throw new HttpError(400, '収支の種類を確認してください。');
   for (const field of ['accountId', 'toAccountId']) if (input[field] && !data.accounts.some(a => a.id === input[field])) throw new HttpError(400, '口座を確認してください。');
   if (input.type === 'transfer' && (!input.accountId || !input.toAccountId || input.accountId === input.toAccountId)) throw new HttpError(400, '振替元と振替先には異なる口座を選んでください。');
-  const category = data.categories.find(c => c.id === input.categoryId);
-  if (input.type !== 'transfer' && (!category || category.type !== input.type)) throw new HttpError(400, '分類を確認してください。');
+  const category = categories ? categories.get(input.categoryId) : data.categories.find(c=>c.id===input.categoryId);
+  if (input.type !== 'transfer' && (!category || category.level || category.type !== input.type)) throw new HttpError(400, '分類を確認してください。');
   if (input.registrationOrder !== undefined && (!Number.isSafeInteger(input.registrationOrder) || input.registrationOrder < 0)) throw new HttpError(400, '明細の登録順を確認してください。');
   return { id: uuid(input.id), date: date(input.date), type: input.type, amount: amount(input.amount), description: text(input.description || '', 300, '内容', false),
     notes: text(input.notes || '', 1000, 'メモ', false), categoryId: input.type === 'transfer' ? null : category.id,
@@ -153,16 +293,29 @@ export function mutateData(data, operation, value) {
   const upsert = (list, row) => { const index = list.findIndex(r => r.id === row.id); if (index < 0) list.push(row); else list[index] = row; };
   if (operation === 'transaction.save') {
     if (!['income','expense'].includes(value?.type)) throw new HttpError(400,'収入または支出を選んでください。');
-    const category = next.categories.find(c=>c.id===value.categoryId);
-    const categoryId = category?.parent==='未分類' ? next.categories.find(c=>c.parent==='その他'&&c.name==='その他')?.id : value.categoryId;
+    const catalog = categoryCatalog(next);
+    const categoryId = catalog.resolve(value.categoryId)?.minor.id;
     const existing = next.transactions.find(t=>t.id===value?.id);
     // Zero represents unknown legacy order. Keep its former ID order before new registrations.
     // Assign on the server; the revision CAS makes simultaneous registrations atomic.
     const registrationOrder = existing ? existing.registrationOrder ?? 0 : next.transactions.reduce((max,t)=>Math.max(max,t.registrationOrder ?? 0),0)+1;
     const parsed=transactionInput({...value,categoryId,registrationOrder},next);
+    if (!existing || existing.categoryId!==categoryId) {
+      if (!isModern(next.categories)) for (const row of catalog.majors) upsert(next.categories,row);
+      saveUsage(next.categories,catalog,existing?.categoryId,upsert);
+      saveUsage(next.categories,catalog,categoryId,upsert);
+    }
     upsert(next.transactions, {...parsed,accountId:null,toAccountId:null,included:true});
   }
-  else if (operation === 'transaction.delete') next.transactions = next.transactions.filter(t => t.id !== uuid(value?.id));
+  else if (operation === 'transaction.delete') {
+    const id = uuid(value?.id), existing = next.transactions.find(row=>row.id===id);
+    if (existing?.categoryId) {
+      const catalog = categoryCatalog(next);
+      if (!isModern(next.categories)) for (const row of catalog.majors) upsert(next.categories,row);
+      saveUsage(next.categories,catalog,existing.categoryId,upsert);
+    }
+    next.transactions = next.transactions.filter(row=>row.id!==id);
+  }
   else if (operation === 'account.save') {
     const existing = next.accounts.find(a=>a.id===value?.id);
     if (value?.historyId && value.historyId !== existing?.historyId) throw new HttpError(400, '口座の対応付け機能は利用できません。');
@@ -178,50 +331,109 @@ export function mutateData(data, operation, value) {
     if (!next.accounts.some(a => a.id === row.id) && next.accounts.length >= 200) throw new HttpError(400, '口座数の上限に達しました。');
     upsert(next.accounts, row);
   } else if (['snapshot.save','snapshot.delete','historical.save','historical.delete'].includes(operation)) throw new HttpError(400, '資産推移は自動集計です。口座画面から基準日と残高を入力してください。');
-  else if (operation === 'category.save') {
-    const existing = next.categories.find(c => c.id === value?.id);
-    if (existing?.builtin) throw new HttpError(400, '標準の分類は変更できません。');
-    const parent = text(value?.parent, 50, '大項目');
-    if (!Object.hasOwn(definitions, parent)) throw new HttpError(400, '大項目を確認してください。');
-    const row = { id: uuid(value.id), parent, name: text(value.name, 60, '中項目'), type: parent === '収入' ? 'income' : 'expense', builtin: false };
-    if (next.categories.some(c => c.id !== row.id && c.parent === row.parent && c.name === row.name)) throw new HttpError(400, '同じ分類が登録されています。');
-    if (next.transactions.some(t => t.categoryId === row.id && t.type !== row.type)) throw new HttpError(400, '使用中の分類の収支区分は変更できません。');
-    upsert(next.categories, row);
-  } else if (operation === 'category.delete') {
-    const id = uuid(value?.id), existing = next.categories.find(c => c.id === id);
-    if (existing?.builtin || next.transactions.some(t => t.categoryId === id)) throw new HttpError(400, '標準または使用中の分類は削除できません。');
-    next.categories = next.categories.filter(c => c.id !== id);
+  else if (['category.save','category.delete','category.reorder'].includes(operation)) {
+    mutateCategory(next,operation,value,upsert);
   } else throw new HttpError(400, '操作を確認してください。');
-  if (next.transactions.length > 20000 || next.categories.length > 500) throw new HttpError(400, '登録件数の上限に達しました。');
+  if (next.transactions.length > 20000 || next.categories.length > MAX_CATEGORY_ROWS) throw new HttpError(400, '登録件数の上限に達しました。');
+  if (isModern(next.categories)) next.categories.sort(compareCategoryId);
   return next;
 }
 export function records(data) { return Object.entries(data).flatMap(([kind, rows]) => rows.map(row => ({ kind, id: row.id, payload: JSON.stringify(row) }))); }
 export function dataFromRecords(rows) {
   const data = { accounts: [], transactions: [], snapshots: [], historical: [], categories: [] };
   for (const row of rows) if (Object.hasOwn(data, row.kind)) data[row.kind].push(JSON.parse(row.payload));
-  data.categories=orderedCategories(data.categories);
+  data.categories=isModern(data.categories) ? data.categories.sort(compareCategoryId) : orderedCategories(data.categories);
   return data;
 }
 export function backup(data) { return { format: 'troom-household', version: 2, exportedAt: new Date().toISOString(), data }; }
+
+function readCategories(rows) {
+  if (rows.length>MAX_CATEGORY_ROWS) throw categoryError();
+  const modern = isModern(rows), byId = new Map();
+  for (const row of rows) {
+    if (!row || typeof row.id!=='string' || byId.has(row.id)) throw categoryError();
+    let parsed;
+    if (row.level==='order') {
+      if (typeof row.scope!=='string' || row.id!==orderId(row.scope) || !Array.isArray(row.ids) || row.ids.length>CATEGORY_LIMIT || new Set(row.ids).size!==row.ids.length) throw categoryError();
+      parsed = {id:row.id,level:row.level,scope:row.scope,ids:[...row.ids]};
+    } else if (row.level==='major' || row.parentId) {
+      const major = row.level==='major';
+      if (!categoryTypes.includes(row.type) || !Object.hasOwn(usageRank,row.usage) ||
+        (major ? standardMinors.has(row.id) : row.level || presetMajorIds.has(row.id) || row.id===uncategorizedId)) throw categoryError();
+      const preset = major ? defaultMajors.find(category=>category.id===row.id) : standardMinors.get(row.id);
+      if (preset && row.type!==preset.type) throw categoryError();
+      if (!preset) uuid(row.id);
+      const name = text(row.name,major ? 50 : 60,major ? '大項目' : '中項目');
+      parsed = major ? {id:row.id,level:'major',name,type:row.type,usage:row.usage} :
+        {id:row.id,parentId:row.parentId,name,type:row.type,usage:row.usage};
+    } else {
+      const standard = standardMinors.get(row.id);
+      if (row.level || !Object.hasOwn(definitions,row.parent) || (standard && ['parent','name','type','builtin'].some(key=>row[key]!==standard[key]))) throw categoryError();
+      if (!standard) uuid(row.id);
+      parsed = standard ?? {id:row.id,parent:row.parent,name:text(row.name,60,'中項目'),type:row.parent==='収入'?'income':'expense',builtin:false};
+    }
+    byId.set(row.id,parsed);
+  }
+  if (modern ? !byId.has(otherId) || !byId.has(uncategorizedId) : [...standardMinors.keys()].some(id=>!byId.has(id))) throw categoryError();
+  const values = [...byId.values()];
+  const catalog = categoryCatalog({categories:values,transactions:[]});
+  const minorCount = values.filter(row=>!row.level).length;
+  if (catalog.majors.length>CATEGORY_LIMIT || minorCount>CATEGORY_LIMIT) throw categoryError();
+  for (const category of catalog.minorById.values()) {
+    if (catalog.majorById.get(category.parentId)?.type!==category.type) throw categoryError();
+  }
+  const scopes = [...categoryTypes,...catalog.majorById.keys()];
+  for (const scope of scopes) {
+    const siblings = categoryChildren(catalog,scope);
+    if (new Set(siblings.map(row=>row.name)).size!==siblings.length) throw new HttpError(400,'同じ分類が登録されています。');
+  }
+  const knownScopes = new Set(scopes);
+  for (const row of values.filter(row=>row.level==='order')) {
+    if (!knownScopes.has(row.scope)) throw categoryError();
+    const siblings = new Set(categoryChildren(catalog,row.scope).map(category=>category.id));
+    if (row.ids.some(id=>!siblings.has(id))) throw categoryError();
+  }
+  return values;
+}
+
+export function protectRestoredCategories(restored,current) {
+  const before = categoryCatalog(current), after = categoryCatalog(restored);
+  const rows = new Map(restored.categories.map(row=>[row.id,row]));
+  let changed = false;
+  const preserve = (previous,record) => {
+    if (previous.usage==='unused' || (record && usageRank[record.usage]>=usageRank[previous.usage])) return;
+    const row = record ?? previous;
+    rows.set(row.id,row.level==='major' ? {...row,usage:previous.usage} :
+      {id:row.id,parentId:row.parentId,name:row.name,type:row.type,usage:previous.usage});
+    changed = true;
+  };
+  for (const major of before.majors) preserve(major,after.majorById.get(major.id));
+  for (const minor of before.minorById.values()) preserve(minor,after.minorById.get(minor.id));
+  if (!changed) return restored;
+  if (!isModern(restored.categories)) {
+    for (const row of after.majors) if (!rows.has(row.id)) rows.set(row.id,row);
+  }
+  try {
+    return {...restored,categories:readCategories([...rows.values()])};
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    throw new HttpError(400,'復元する分類と、保持が必要な現在の分類が重複するか、分類の上限を超えています。データは切り替えていません。');
+  }
+}
+
 export function restoreInput(input) {
   if (input?.format !== 'troom-household' || ![1,2].includes(input.version) || !input.data || typeof input.data !== 'object') throw new HttpError(400, '家計簿のバックアップファイルを選んでください。');
   const raw = input.data, data = { accounts: [], transactions: [], snapshots: [], historical: [], categories: [] };
-  const limits = { accounts: 200, transactions: 20000, snapshots: 3600, historical: 3600, categories: 500 };
+  const limits = { accounts: 200, transactions: 20000, snapshots: 3600, historical: 3600, categories: MAX_CATEGORY_ROWS };
   for (const [key, max] of Object.entries(limits)) if (!Array.isArray(raw[key]) || raw[key].length > max) throw new HttpError(400, 'バックアップの形式・件数を確認してください。');
-  const standard = defaultCategories();
+  data.categories = readCategories(raw.categories);
   const seen = new Set();
-  for (const c of raw.categories) {
-    if (seen.has(c?.id)) throw new HttpError(400, '分類IDが重複しています。'); seen.add(c?.id);
-    const builtin = standard.find(s => s.id === c?.id);
-    if (builtin) { if (['id','parent','name','type','builtin'].some(key=>builtin[key]!==c[key])) throw new HttpError(400, '標準分類が変更されています。'); data.categories.push(builtin); }
-    else { const updated = mutateData({ ...data, transactions: [] }, 'category.save', c); data.categories = updated.categories; }
-  }
-  if (standard.some(s => !seen.has(s.id))) throw new HttpError(400, '標準分類が不足しています。');
+  const categories = new Map(data.categories.map(row=>[row.id,row]));
   for (const key of ['accounts', 'transactions', 'snapshots', 'historical']) {
     seen.clear();
     for (const row of raw[key]) {
       if (seen.has(row?.id)) throw new HttpError(400, '記録IDが重複しています。'); seen.add(row?.id);
-      const parsed = key === 'accounts' ? accountInput(row) : key === 'transactions' ? transactionInput(row, data) : snapshotInput(row, key === 'historical');
+      const parsed = key === 'accounts' ? accountInput(row) : key === 'transactions' ? transactionInput(row, data, categories) : snapshotInput(row, key === 'historical');
       if (parsed.id !== row.id) throw new HttpError(400, '記録IDを確認してください。');
       data[key].push(parsed);
     }
@@ -239,11 +451,12 @@ export function restoreInput(input) {
   return data;
 }
 export function csv(data) {
+  const catalog = categoryCatalog(data);
   const escape = value => { let s = String(value ?? ''); if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replaceAll('"', '""')}"`; };
   const rows = [['計算対象','日付','内容','金額（円）','口座','大項目','中項目','メモ','振替','振替先','ID']];
   for (const t of [...data.transactions].sort((a, b) => a.date.localeCompare(b.date) || (a.registrationOrder ?? 0)-(b.registrationOrder ?? 0) || a.id.localeCompare(b.id))) {
-    const c = data.categories.find(c => c.id === t.categoryId);
-    rows.push([t.type==='transfer' ? 0 : 1,t.date,t.description,t.type === 'income' ? t.amount : -t.amount,data.accounts.find(a => a.id === t.accountId)?.name || '',c?.parent==='未分類'?'その他':c?.parent || '',c?.parent==='未分類'?'その他':c?.name || '',t.notes,t.type === 'transfer' ? 1 : 0,data.accounts.find(a => a.id === t.toAccountId)?.name || '',t.id]);
+    const category = catalog.resolve(t.categoryId);
+    rows.push([t.type==='transfer' ? 0 : 1,t.date,t.description,t.type === 'income' ? t.amount : -t.amount,data.accounts.find(a => a.id === t.accountId)?.name || '',category?.major.name || '',category?.minor.name || '',t.notes,t.type === 'transfer' ? 1 : 0,data.accounts.find(a => a.id === t.toAccountId)?.name || '',t.id]);
   }
   return '\ufeff' + rows.map(row => row.map(escape).join(',')).join('\r\n');
 }

@@ -2,74 +2,141 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 
 export async function verifyCategoryManagement(browser,url,owner,chooseDate,screens){
- for(const width of [1440,390]){
-  const context=await browser.newContext({viewport:{width,height:950},...(width<700?{isMobile:true,hasTouch:true}:{})}),page=await context.newPage();
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const ordinary=`会食検証${width}`,removable=`手土産検証${width}`,renamed=`贈答検証${width}`,other=`その他会食検証${width}`;
+  for(const width of [1440,390]){
+    const context=await browser.newContext({viewport:{width,height:950},...(width<700?{isMobile:true,hasTouch:true}:{})});
+    const page=await context.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const manager=page.locator('#category-manage-dialog'), editor=page.locator('#category-edit-dialog');
+    const nameField=editor.locator('[name=name]'), order=page.locator('#category-order-dialog');
+    const confirm=page.locator('#confirm-dialog'), summary=manager.locator('summary');
+    const majorName='分類検証'+width, renamed='履歴分類'+width;
+    const used='使用済み'+width, unused='未使用'+width;
+    const exact=(root,role,name)=>root.getByRole(role,{name,exact:true});
+    const groupTitle=name=>new RegExp("^"+name+"$");
+    const openGroup=name=>summary.filter({hasText:groupTitle(name)}).click();
+    const group=name=>manager.locator('details').filter({has:page.locator('summary').filter({hasText:groupTitle(name)})});
+    async function save(name){await nameField.fill(name);await exact(editor,'button','保存').click();await editor.waitFor({state:'hidden'});}
+    try{
+      await page.goto(url+'#settings');await page.locator('#app-view').waitFor({state:'visible'});
+      assert.equal(await page.locator('#categories button').count(),0);
+      assert.equal(await page.locator('#view-settings #category-form').count(),0);
+      await page.locator('#edit-categories').click();
+      const expense=manager.locator('section').filter({has:exact(page,'heading','支出')});
+      await exact(expense,'button','＋ 大項目を追加').click();
+      await save(majorName);
+      await openGroup(majorName);
+      for(const title of [used,unused]){
+        await exact(group(majorName),'button','＋ 中項目を追加').click();await save(title);
+        await exact(group(majorName),'button',title).waitFor({state:'visible'});
+      }
+
+      await exact(group(majorName),'button',unused).click();
+      await nameField.fill(unused+'編集中');
+      await page.keyboard.press('Escape');await confirm.waitFor({state:'visible'});
+      await page.locator('#confirm-cancel').click();await confirm.waitFor({state:'hidden'});
+      assert.equal(await nameField.inputValue(),unused+'編集中');
+      await page.locator('#category-delete').click();await confirm.waitFor({state:'visible'});
+      await page.goBack();await confirm.waitFor({state:'hidden'});
+      assert.equal(await editor.isVisible(),true);
+      await page.locator('#category-delete').click();await page.locator('#confirm-ok').click();await editor.waitFor({state:'hidden'});
+      assert.equal(await exact(group(majorName),'button',unused).count(),0);
+
+      const state=await owner.state();
+      const child=state.data.categories.find(row=>row.name===used);
+      const entryId=crypto.randomUUID();
+      const response=await owner.mutate('transaction.save',{id:entryId,date:'2026-09-15',type:'expense',categoryId:child.id,amount:300,description:'分類確認 '+width,notes:'摘要本文'});
+      assert.equal(response.status,200);
+      await page.locator('#category-manage-dialog [data-close]').click();await manager.waitFor({state:'hidden'});
+      await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/data')),page.locator('#refresh').click()]);
+      await page.locator('#edit-categories').click();
+      await openGroup(majorName);
+      await exact(group(majorName),'button',used).click();
+      assert.equal(await page.locator('#category-delete').isDisabled(),true);
+      assert.match(await page.locator('#category-delete-reason').textContent(),/過去に明細で使われた/);
+      assert.match(await page.locator('#category-edit-notice').textContent(),/過去の明細にも反映/);
+      await editor.screenshot({path:resolve(screens,'category-used-'+width+'.png')});
+      await save(renamed);
+      assert.equal(await exact(group(majorName),'button',renamed).evaluate(node=>node===document.activeElement),true);
+
+      await exact(group(majorName),'button','大項目を編集').click();
+      await save(majorName+'改');
+      const current=group(majorName+'改');
+      await exact(current,'button','＋ 中項目を追加').click();await save(unused);
+      await exact(current,'button','並び替え').click();
+      const up=exact(order,'button',unused+'を上へ移動');
+      await up.focus();await page.keyboard.press('Enter');
+      await page.keyboard.press('Escape');await confirm.waitFor({state:'visible'});
+      await page.locator('#confirm-cancel').click();await confirm.waitFor({state:'hidden'});
+      await exact(order,'button','保存').click();await order.waitFor({state:'hidden'});
+      assert.deepEqual(await current.locator('ul button').allTextContents(),[unused,renamed]);
+
+      await manager.locator('[data-category-action="order-expense"]').click();
+      const majorRow=order.locator('li').filter({hasText:majorName+'改'});
+      const before=await majorRow.evaluate(node=>node.previousElementSibling.querySelector('span').textContent);
+      await exact(order,'button',majorName+'改を上へ移動').click();
+      assert.equal(await majorRow.evaluate(node=>node.nextElementSibling.querySelector('span').textContent),before);
+      await exact(order,'button','保存').click();await order.waitFor({state:'hidden'});
+      await manager.locator('[data-close]').click();await manager.waitFor({state:'hidden'});
+      const reopened=await context.newPage();
+      reopened.on('pageerror',e=>errors.push(e.message));
+      try{
+        await reopened.goto(url+'#settings');
+        await reopened.locator('#categories').getByText(renamed,{exact:true}).waitFor({state:'visible'});
+        const saved=await reopened.locator('#categories .category-group').filter({
+          has:reopened.getByText(majorName+'改',{exact:true})
+        }).locator('.category-chip').allTextContents();
+        assert.deepEqual(saved,[unused,renamed]);
+        await reopened.locator('[data-view=transactions]').click();
+        const labels=await reopened.locator('#category-filter option').allTextContents();
+        assert.equal(labels[labels.indexOf(majorName+'改')+1],before);
+      }finally{await reopened.close();}
+
+      await page.locator('[data-view=transactions]').click();
+      await chooseDate(page,'period','2026-09');
+      const categorySelect=page.locator('#category-filter');
+      await categorySelect.selectOption({label:majorName+'改'});
+      const row=page.locator('#entries tr').filter({hasText:'分類確認 '+width});
+      assert.match(await row.textContent(),new RegExp(majorName+'改 / '+renamed+'.*摘要本文'));
+      assert.equal(await page.locator('.category-stat>summary .category-label').textContent(),majorName+'改');
+      await page.locator('#add-entry').click();
+      await page.locator('#entry-parent').selectOption({label:majorName+'改'});
+      assert.deepEqual(await page.locator('#entry-form [name=categoryId] option').allTextContents(),[unused,renamed]);
+      await page.keyboard.press('Escape');
+      await page.locator('#confirm-ok').click();
+      await page.locator('#entry-dialog').waitFor({state:'hidden'});
+
+      await page.locator('[data-view=settings]').click();
+      if(width<700)await page.setViewportSize({width:320,height:950});
+      await page.locator('#edit-categories').click();
+      await openGroup(majorName+'改');
+      await exact(group(majorName+'改'),'button','並び替え').click();
+      assert.match(await order.locator('h2').textContent(),new RegExp(majorName+'改'));
+      await order.locator('.dialog-heading [data-close]').click();await order.waitFor({state:'hidden'});
+      await openGroup('食費');
+      await exact(group('食費'),'button','食料品').click();
+      assert.equal(await page.locator('#category-delete').isDisabled(),true);
+      await save('食料品（検証）');
+      await exact(group('食費'),'button','食料品（検証）').click();
+      await save('食料品');
+      await exact(group('食費'),'button','食料品').click();
+      assert.ok(await editor.evaluate(node=>node.scrollWidth<=node.clientWidth));
+      await page.mouse.click(2,2);await editor.waitFor({state:'hidden'});
+      assert.equal(await manager.isVisible(),true);
+      await exact(group('食費'),'button','食料品').click();
+      await page.evaluate(()=>dispatchEvent(new Event('troom-session-expired')));
+      await page.locator('#login-view').waitFor({state:'visible'});
+      assert.equal(await manager.isVisible(),false);
+      assert.equal(await editor.isVisible(),false);
+      assert.equal(await nameField.inputValue(),'');
+      assert.ok(!(await page.locator('body').textContent()).includes(majorName+'改'));
+      assert.deepEqual(errors,[]);
+    }finally{await context.close();}
+  }
+  const context=await browser.newContext({extraHTTPHeaders:{'X-Fixture-Role':'viewer'}});
   try{
-   await page.goto(url+'#settings');await page.locator('#app-view').waitFor({state:'visible'});
-   assert.equal(await page.locator('[name=archived]').count(),0);
-   for(const name of [ordinary,other,removable]){
-    await page.locator('#category-parent').selectOption('交際費');await page.locator('#category-form [name=name]').fill(name);
-    await page.locator('#category-form [type=submit]').click();await page.locator('#categories').getByText(name,{exact:true}).waitFor({state:'visible'});
-   }
-   const group=page.locator('.category-group').filter({has:page.locator('strong',{hasText:'交際費'})});
-   const names=()=>group.locator('.category-chip').allTextContents();
-   let labels=await names();assert.ok(labels.indexOf(ordinary)<labels.indexOf('その他交際費'));assert.ok(labels.indexOf(removable)<labels.indexOf('その他交際費'));
-   assert.equal(await page.locator('#categories button').count(),0);assert.equal(await page.locator('#categories .danger').count(),0);
-   await page.reload();await page.locator('#categories').getByText(ordinary,{exact:true}).waitFor({state:'visible'});assert.equal(await page.locator('#categories button').count(),0);
-   await group.screenshot({path:resolve(screens,`categories-normal-${width}.png`)});
-   await page.locator('#edit-categories').click();assert.equal(await page.locator('#edit-categories').getAttribute('aria-pressed'),'true');
-   assert.equal(await group.getByRole('button',{name:'その他交際費を編集',exact:true}).count(),0);
-   await group.getByRole('button',{name:`${removable}を編集`,exact:true}).click();
-   const dialog=page.locator('#category-edit-dialog'),nameField=page.locator('#category-edit-form [name=name]');
-   await nameField.fill(renamed);await page.keyboard.press('Escape');await page.locator('#confirm-dialog').waitFor({state:'visible'});
-   await page.locator('#confirm-cancel').click();await page.locator('#confirm-dialog').waitFor({state:'hidden'});assert.equal(await nameField.inputValue(),renamed);
-   await page.locator('#category-edit-form [type=submit]').click();await dialog.waitFor({state:'hidden'});await group.getByRole('button',{name:`${renamed}を編集`,exact:true}).waitFor({state:'visible'});
-   assert.equal(await group.getByRole('button',{name:`${renamed}を編集`,exact:true}).evaluate(n=>document.activeElement===n),true);
-   await group.getByRole('button',{name:`${renamed}を編集`,exact:true}).click();await page.locator('#category-delete').click();await page.locator('#confirm-dialog').waitFor({state:'visible'});
-   await page.goBack();await page.locator('#confirm-dialog').waitFor({state:'hidden'});assert.equal(await dialog.isVisible(),true);assert.equal(await nameField.inputValue(),renamed);
-   await page.locator('#category-delete').click();await page.locator('#confirm-dialog').waitFor({state:'visible'});await page.locator('#confirm-ok').click();await dialog.waitFor({state:'hidden'});
-   assert.equal((await owner.state()).data.categories.some(c=>c.name===renamed),false);
-   assert.equal(await page.locator('#edit-categories').evaluate(n=>document.activeElement===n),true);
-   const state=await owner.state(),category=(parent,name)=>state.data.categories.find(c=>c.parent===parent&&c.name===name);
-   const used=category('交際費',ordinary);
-   for(const [c,amount] of [[used,100],[category('交際費','その他交際費'),100000],[category('交際費',other),1000],[category('その他','雑費'),200000]]){
-    assert.equal((await owner.mutate('transaction.save',{id:crypto.randomUUID(),date:'2026-09-15',type:'expense',categoryId:c.id,amount,description:'Category ordering fixture'})).status,200);
-   }
-   await page.locator('#refresh').click();await group.getByRole('button',{name:`${ordinary}を編集`,exact:true}).click();
-   assert.equal(await page.locator('#category-delete').isDisabled(),true);assert.match(await page.locator('#category-delete-reason').textContent(),/使用中/);
-   // A failed save must not re-enable deletion of a used category.
-   await nameField.fill('その他交際費');await page.locator('#category-edit-form [type=submit]').click();await page.locator('#category-edit-error').getByText('同じ分類が登録されています。',{exact:true}).waitFor({state:'visible'});
-   assert.equal(await page.locator('#category-delete').isDisabled(),true);
-   await page.keyboard.press('Escape');await page.locator('#confirm-dialog').waitFor({state:'visible'});await page.locator('#confirm-ok').click();await dialog.waitFor({state:'hidden'});
-   await group.getByRole('button',{name:`${ordinary}を編集`,exact:true}).click();
-   await dialog.screenshot({path:resolve(screens,`category-used-${width}.png`)});
-   await page.mouse.click(2,2);await dialog.waitFor({state:'hidden'});
-   await page.locator('#edit-categories').click();assert.equal(await page.locator('#categories button').count(),0);
-   await page.locator('[data-view=transactions]').click();await page.locator('#add-entry').click();await page.locator('#entry-parent').selectOption('交際費');
-   labels=await page.locator('#entry-form [name=categoryId] option').allTextContents();const firstOther=labels.findIndex(name=>name.startsWith('その他'));
-   assert.ok(labels.indexOf(ordinary)<firstOther);assert.ok(labels.slice(firstOther).every(name=>name.startsWith('その他')));
-   await page.locator('#entry-dialog [data-close]').first().click();await page.locator('#confirm-dialog').waitFor({state:'visible'});await page.locator('#confirm-ok').click();await page.locator('#entry-dialog').waitFor({state:'hidden'});
-   await chooseDate(page,'period','2026-09');
-   const summary=page.locator('.category-summary-group[data-type=expense]'),parents=await summary.locator('.category-stat>summary>.category-label').allTextContents();
-   assert.equal(parents.at(-1),'その他');
-   const social=summary.locator('.category-stat[data-category="交際費"]');await social.locator('summary').click();
-   const children=await social.locator('.category-breakdown>li>.category-label').allTextContents(),firstOtherChild=children.findIndex(name=>name.startsWith('その他'));
-   assert.ok(children.indexOf(ordinary)<firstOtherChild);assert.ok(children.slice(firstOtherChild).every(name=>name.startsWith('その他')));
-   await page.locator('[data-view=settings]').click();
-   if(width<700)await page.setViewportSize({width:320,height:950});
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   await page.locator('#edit-categories').click();await group.getByRole('button',{name:`${ordinary}を編集`,exact:true}).click();
-   // Session clearing must also discard the new category editor and editing mode.
-   await page.evaluate(()=>dispatchEvent(new Event('troom-session-expired')));await page.locator('#login-view').waitFor({state:'visible'});
-   assert.equal(await dialog.isVisible(),false);assert.equal(await nameField.inputValue(),'');assert.equal(await page.locator('#edit-categories').getAttribute('aria-pressed'),'false');
-   assert.deepEqual(errors,[]);
+    const page=await context.newPage();
+    await page.goto(url+'#settings');await page.locator('#app-view').waitFor({state:'visible'});
+    assert.equal(await page.locator('#edit-categories').isVisible(),false);
+    assert.equal(await page.locator('#categories button').count(),0);
   }finally{await context.close();}
- }
- const context=await browser.newContext({extraHTTPHeaders:{'X-Fixture-Role':'viewer'}}),page=await context.newPage();
- try{
-  await page.goto(url+'#settings');await page.locator('#app-view').waitFor({state:'visible'});
-  assert.equal(await page.locator('#edit-categories').isVisible(),false);assert.equal(await page.locator('#categories button').count(),0);
- }finally{await context.close();}
 }
