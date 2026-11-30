@@ -19,10 +19,10 @@ export async function encryptedFixture(accountId='owner',identityId='primary-adm
   };
   const login=await (await f.login()).json(),ledger=createEncryptedLedger(api,login);
   return {...f,request:f.request,api,config,master,prf,recovery,vault,session:login,ledger,client:cryptoClient,
-    seed(description='synthetic-private-ledger-content'){
+    seed(description='synthetic-private-ledger-content',date='2026-11-01'){
       const dataset=f.sqlite.prepare('SELECT active_dataset FROM household_state WHERE id=?').get(householdId).active_dataset;
       const data=dataFromRecords(f.sqlite.prepare('SELECT kind,id,payload FROM household_records WHERE dataset_id=?').all(dataset));
-      const next=mutateData(data,'transaction.save',{id:crypto.randomUUID(),date:'2026-11-01',type:'expense',amount:12345,categoryId:data.categories.find(c=>c.type==='expense').id,description,notes:'synthetic-private-notes'});
+      const next=mutateData(data,'transaction.save',{id:crypto.randomUUID(),date,type:'expense',amount:12345,categoryId:data.categories.find(c=>c.type==='expense').id,description,notes:'synthetic-private-notes'});
       const insert=f.sqlite.prepare('INSERT OR REPLACE INTO household_records VALUES(?,?,?,?)');
       for(const r of records(next))insert.run(dataset,r.kind,r.id,r.payload);
       return next;
