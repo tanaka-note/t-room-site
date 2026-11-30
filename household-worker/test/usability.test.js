@@ -67,12 +67,29 @@ test('comparisons use exact calendar offsets and never fill missing months or co
 });
 
 
+test('unreferenced legacy standard and custom categories can be deleted without blocking backup restore',()=>{
+  const initial=emptyData();
+  const custom={id:crypto.randomUUID(),parent:'食費',name:'旧独自分類',type:'expense',builtin:false};
+  initial.categories.push(custom);
+  const catalog=categoryCatalog(initial);
+  const major=catalog.majors.find(row=>row.name==='食費');
+  const children=catalog.children.get(major.id);
+  assert.throws(()=>mutateData(initial,'category.delete',{id:major.id}),/中項目が残っている/);
+  const withoutChildren=children.reduce((data,{id})=>mutateData(data,'category.delete',{id}),initial);
+  const deleted=mutateData(withoutChildren,'category.delete',{id:major.id});
+  const restored=restoreInput(backup(deleted));
+  for(const state of [restored,protectRestoredCategories(restored,initial)]){
+    const remaining=categoryCatalog(state);
+    assert.equal(remaining.majorById.has(major.id),false);
+    assert.ok(children.every(({id})=>!remaining.minorById.has(id)));
+  }
+});
+
 test('category IDs survive renames, moves and sorting; history survives reclassification and deletion',()=>{
   const id=()=>crypto.randomUUID();
   const initial=emptyData();
   const legacy=categoryCatalog(initial), food=legacy.majors.find(major=>major.name==='食費');
   const staple=legacy.children.get(food.id)[0];
-  assert.throws(()=>mutateData(initial,'category.delete',{id:staple.id}),/使用履歴を確認できない/);
   const newParent={id:id(),level:'major',type:'expense',name:'嗜好品'};
   const destination={id:id(),level:'major',type:'expense',name:'外出'};
   const child={id:id(),parentId:newParent.id,name:'散歩'};
@@ -117,10 +134,26 @@ test('renamed standard categories and legacy unclassified entries keep their IDs
   const initial=emptyData();
   const catalog=categoryCatalog(initial), original=catalog.resolve('builtin-18-0');
   initial.transactions.push({id:crypto.randomUUID(),date:'2026-09-01',type:'expense',categoryId:'builtin-18-0',amount:50});
+  assert.throws(()=>mutateData(initial,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
   let state=mutateData(initial,'category.save',{...original.major,name:'その他の出費'});
   state=mutateData(state,'category.save',{...original.minor,name:'分類保留'});
   const restored=restoreInput(backup(state));
   assert.equal(restored.transactions[0].categoryId,'builtin-18-0');
   assert.match(csv(restored),/"その他の出費","分類保留"/);
   assert.throws(()=>mutateData(restored,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
+  const afterDelete=mutateData(restored,'transaction.delete',{id:restored.transactions[0].id});
+  assert.throws(()=>mutateData(afterDelete,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
+});
+
+test('an unused Other category is optional unless legacy unclassified entries refer to it',()=>{
+  const initial=emptyData(), legacyId='builtin-18-0';
+  const other=categoryCatalog(initial).resolve(legacyId).minor;
+  const deleted=mutateData(initial,'category.delete',{id:other.id});
+  const saved=restoreInput(backup(deleted));
+  assert.equal(categoryCatalog(saved).resolve(legacyId),null);
+  assert.ok(saved.categories.some(row=>row.id===legacyId));
+  const entry={id:crypto.randomUUID(),date:'2026-09-01',type:'expense',categoryId:legacyId,amount:50};
+  assert.throws(()=>restoreInput(backup({...deleted,transactions:[entry]})),/分類の形式・参照/);
+  const restored=restoreInput({...backup({...initial,transactions:[entry]}),version:1});
+  assert.equal(categoryCatalog(restored).resolve(legacyId).minor.id,other.id);
 });

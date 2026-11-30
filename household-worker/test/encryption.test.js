@@ -128,6 +128,26 @@ test('key envelopes are immutable and viewer sessions cannot migrate or write ev
 });
 
 
+test('encrypted deletion persists for unused legacy categories and rejects a stale deletion after first use',async()=>{
+  const f=await encryptedFixture();
+  try{
+    const initial=await f.unlock();
+    const referenced=initial.data.categories.find(row=>row.parent==='食費');
+    const other=initial.data.categories.find(row=>row.parent==='その他'&&row.name==='その他');
+    const id=crypto.randomUUID();
+    await f.ledger.mutate(initial.data,'transaction.save',{id,date:'2026-09-01',type:'expense',categoryId:referenced.id,amount:50},initial.revision,crypto.randomUUID());
+    await assert.rejects(f.ledger.mutate(initial.data,'category.delete',{id:referenced.id},initial.revision,crypto.randomUUID()),{status:409});
+
+    const current=await f.ledger.load();
+    await assert.rejects(f.ledger.mutate(current.data,'category.delete',{id:referenced.id},current.revision,crypto.randomUUID()),/過去に明細で使われた/);
+    await f.ledger.mutate(current.data,'category.delete',{id:other.id},current.revision,crypto.randomUUID());
+    const refreshed=await f.ledger.load();
+    assert.equal(refreshed.data.categories.some(row=>row.id===other.id),false);
+    assert.equal(refreshed.data.transactions[0].categoryId,referenced.id);
+    assert.deepEqual(await f.ledger.readBackup(await f.ledger.backup()),refreshed.data);
+  }finally{f.close();}
+});
+
 test('encrypted restore preserves category usage after all of its entries were deleted',async()=>{
   const f=await encryptedFixture();
   try{
