@@ -73,6 +73,7 @@ const presetMajorIds = new Set(defaultMajors.map(row=>row.id));
 const standardMinors = new Map(defaultCategories().map(row=>[row.id,row]));
 const categoryTypes = ['income','expense'];
 const isModern = rows=>rows.some(row=>row?.level || row?.parentId);
+const isLegacyUnclassified = row=>!row?.parentId && row?.parent==='未分類';
 const compareCategoryId = (a,b)=>a.id.localeCompare(b.id);
 const usageRank = {unused:0,unknown:1,used:2};
 const categoryError = () => new HttpError(400,'分類の形式・参照を確認してください。');
@@ -91,7 +92,7 @@ export function categoryCatalog(data) {
   const rows = data.categories, modern = isModern(rows);
   const majorRows = modern ? rows.filter(row=>row.level==='major') : rows.length ? defaultMajors : [];
   const orders = new Map(rows.filter(row=>row.level==='order').map(row=>[row.scope,row.ids]));
-  const hidden = new Set(rows.filter(row=>!row.parentId && row.parent==='未分類').map(row=>row.id));
+  const hidden = new Set(rows.filter(isLegacyUnclassified).map(row=>row.id));
   const minors = new Map(rows.filter(row=>!row.level && !hidden.has(row.id)).map(row=>[row.id,
     row.parentId ? row : {...row,parentId:presetMajors.get(row.parent)?.id,usage:'unknown'}
   ]));
@@ -132,8 +133,6 @@ function saveUsage(rows,catalog,id,upsert) {
 export function categoryDeleteReason(row,hasChildren=false) {
   if (!row) return '';
   if (row.usage==='used') return '過去に明細で使われたため削除できません。';
-  if (row.usage==='unknown') return '導入前の使用履歴を確認できないため削除できません。';
-  if (row.id===otherId) return '過去の未分類明細の表示に使うため削除できません。';
   return hasChildren ? '中項目が残っているため削除できません。' : '';
 }
 
@@ -374,7 +373,7 @@ function readCategories(rows) {
     }
     byId.set(row.id,parsed);
   }
-  if (modern ? !byId.has(otherId) || !byId.has(uncategorizedId) : [...standardMinors.keys()].some(id=>!byId.has(id))) throw categoryError();
+  if (modern ? !byId.has(uncategorizedId) : [...standardMinors.keys()].some(id=>!byId.has(id))) throw categoryError();
   const values = [...byId.values()];
   const catalog = categoryCatalog({categories:values,transactions:[]});
   const minorCount = values.filter(row=>!row.level).length;
@@ -401,7 +400,7 @@ export function protectRestoredCategories(restored,current) {
   const rows = new Map(restored.categories.map(row=>[row.id,row]));
   let changed = false;
   const preserve = (previous,record) => {
-    if (previous.usage==='unused' || (record && usageRank[record.usage]>=usageRank[previous.usage])) return;
+    if (previous.usage!=='used' || record?.usage==='used') return;
     const row = record ?? previous;
     rows.set(row.id,row.level==='major' ? {...row,usage:previous.usage} :
       {id:row.id,parentId:row.parentId,name:row.name,type:row.type,usage:previous.usage});
@@ -438,6 +437,8 @@ export function restoreInput(input) {
       data[key].push(parsed);
     }
   }
+  // An older unclassified entry needs the visible category that represents it.
+  if (!categories.has(otherId) && data.transactions.some(row=>isLegacyUnclassified(categories.get(row.categoryId)))) throw categoryError();
   const registrationOrders = new Set();
   for (const t of data.transactions) if (t.registrationOrder > 0) {
     if (registrationOrders.has(t.registrationOrder)) throw new HttpError(400, '明細の登録順が重複しています。');

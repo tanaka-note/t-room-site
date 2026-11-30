@@ -5,7 +5,9 @@ import {createRequire} from 'node:module';
 import {encryptedFixture} from './encryption-fixture.mjs';
 import {keyBundle,publicKey} from '../src/keys.js';
 const require=createRequire(import.meta.url),engine=require('../../diary-worker/node_modules/playwright')[process.env.TROOM_BROWSER||'chromium'];
-const f=await encryptedFixture();f.seed('Synthetic private browser entry');
+const f=await encryptedFixture();
+const now=new Date(),entryDate=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
+f.seed('Synthetic private browser entry',entryDate);
 // Exercise the reused T-Cloud PRF envelope and its non-extractable RSA cache
 // in Chromium and WebKit; actual WebAuthn is covered in Security's CDP test.
 globalThis.window=globalThis;await import('../../cloud-worker/public/crypto-vault.js');
@@ -45,6 +47,8 @@ const browser=await engine.launch({headless:true}),context=await browser.newCont
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 try{
   const url=`http://127.0.0.1:${server.address().port}/household/`;
+  // Use the same Tokyo date for the fixture and the current-month view across reloads.
+  await page.clock.setFixedTime(now);
   await page.goto(url);await page.locator('#login').waitFor({state:'visible'});
   await page.locator('#login').click();await page.locator('#app-view').waitFor({state:'visible'});
   await page.getByText('Synthetic private browser entry',{exact:true}).waitFor({state:'visible'});

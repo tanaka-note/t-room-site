@@ -11,6 +11,7 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
     const confirm=page.locator('#confirm-dialog'), summary=manager.locator('summary');
     const majorName='分類検証'+width, renamed='履歴分類'+width;
     const used='使用済み'+width, unused='未使用'+width;
+    const legacyUnused=width<700?'デザート他':'無人・自動販売機';
     const exact=(root,role,name)=>root.getByRole(role,{name,exact:true});
     const groupTitle=name=>new RegExp("^"+name+"$");
     const openGroup=name=>summary.filter({hasText:groupTitle(name)}).click();
@@ -21,6 +22,12 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       assert.equal(await page.locator('#categories button').count(),0);
       assert.equal(await page.locator('#view-settings #category-form').count(),0);
       await page.locator('#edit-categories').click();
+      await openGroup('食費');
+      await exact(group('食費'),'button',legacyUnused).click();
+      assert.equal(await page.locator('#category-delete').isEnabled(),true);
+      await page.locator('#category-delete').click();await confirm.waitFor({state:'visible'});
+      await page.locator('#confirm-ok').click();await editor.waitFor({state:'hidden'});
+      assert.equal(await exact(group('食費'),'button',legacyUnused).count(),0);
       const expense=manager.locator('section').filter({has:exact(page,'heading','支出')});
       await exact(expense,'button','＋ 大項目を追加').click();
       await save(majorName);
@@ -82,6 +89,7 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       try{
         await reopened.goto(url+'#settings');
         await reopened.locator('#categories').getByText(renamed,{exact:true}).waitFor({state:'visible'});
+        assert.equal(await reopened.locator('#categories').getByText(legacyUnused,{exact:true}).count(),0);
         const saved=await reopened.locator('#categories .category-group').filter({
           has:reopened.getByText(majorName+'改',{exact:true})
         }).locator('.category-chip').allTextContents();
@@ -114,7 +122,6 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       await order.locator('.dialog-heading [data-close]').click();await order.waitFor({state:'hidden'});
       await openGroup('食費');
       await exact(group('食費'),'button','食料品').click();
-      assert.equal(await page.locator('#category-delete').isDisabled(),true);
       await save('食料品（検証）');
       await exact(group('食費'),'button','食料品（検証）').click();
       await save('食料品');
