@@ -10,7 +10,7 @@ import { handleWindowsUpdates, abortStaleWindowsUploads } from "./windows-update
 import { fileContentVersion } from "./file-version.js";
 
 const BASE_PATH = "/cloud";
-const APP_BUILD_ID = "cloud-b2f3891bde17";
+const APP_BUILD_ID = "cloud-f53580d2b930";
 const SESSION_COOKIE = "troom_cloud_session";
 const SHARE_SESSION_COOKIE = "troom_cloud_share_session";
 const SESSION_ALGORITHM = "HMAC";
@@ -22,6 +22,7 @@ const MIN_MULTIPART_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_CHUNK_BYTES = 64 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
 const MAX_WEB_SINGLE_UPLOAD_BYTES = 32 * 1024 * 1024;
+const WEB_SINGLE_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_WEB_MOVE_BATCH = 20;
 const MAX_FILE_BYTES = MAX_MULTIPART_CHUNK_BYTES * MAX_MULTIPART_PARTS - MAX_MULTIPART_PARTS * 32;
 
@@ -1961,7 +1962,7 @@ async function uploadWebObject(operation, request, env, session) {
   const writeStarted = performance.now();
   const uploadStream = new FixedLengthStream(encrypted.encryptedSizeBytes);
   const pipe = new AbortController();
-  const forwarding = request.body.pipeTo(uploadStream.writable, { signal: AbortSignal.any([pipe.signal, AbortSignal.timeout(120000)]) });
+  const forwarding = request.body.pipeTo(uploadStream.writable, { signal: AbortSignal.any([pipe.signal, AbortSignal.timeout(WEB_SINGLE_UPLOAD_TIMEOUT_MS)]) });
   // A conditional write can return before reading the body. Cancel that pipe
   // and recover the object already stored for this operation.
   forwarding.catch(() => {});

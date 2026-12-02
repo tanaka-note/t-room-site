@@ -79,9 +79,17 @@ try {
       assert.equal(requests[0][1], requests[1][1]);
       await page.evaluate(() => __transfer.drain());
 
+      requests.length = 0;
+      await page.evaluate(() => Object.defineProperty(navigator, "connection", { configurable: true, value: { effectiveType: "3g" } }));
+      assert.deepEqual(await page.evaluate(() => __transfer.upload()), [1, 1, true]);
+      assert.ok(requests.some(([, path]) => path === "/uploads/42/complete"));
+      assert.ok(requests.every(([, path]) => !path.startsWith("/uploads/web/")));
+      await page.evaluate(() => __transfer.drain());
+      await page.evaluate(() => Reflect.deleteProperty(navigator, "connection"));
+
       mode = "fallback";
       requests.length = 0;
-      assert.deepEqual(await page.evaluate(() => __transfer.upload()), [2, 0, false]);
+      assert.deepEqual(await page.evaluate(() => __transfer.upload()), [3, 0, false]);
       assert.ok(requests.some(([, path]) => path === "/uploads/42/complete"));
       await page.evaluate(() => __transfer.drain());
 

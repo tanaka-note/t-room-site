@@ -1,7 +1,8 @@
 const API = "/cloud/api";
 const WEB_SINGLE_UPLOAD_MAX_BYTES = 32 * 1024 * 1024;
+const WEB_SINGLE_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const WEB_MOVE_BATCH_SIZE = 20;
-const APP_BUILD_ID = "cloud-b2f3891bde17";
+const APP_BUILD_ID = "cloud-f53580d2b930";
 const DOUBLE_TAP_SEEK_SECONDS = 10;
 const DOUBLE_TAP_SEEK_CONTROLS_HOLD_MS = 900;
 const FLOATING_TOOLBAR_DIRECTION_THRESHOLD = 12;
@@ -6975,7 +6976,7 @@ async function uploadOne(file, index, total, destinationFolderId, destinationFol
   let init = null;
   let uploadCompleted = false;
   try {
-    let confirmation = session?.webTransferV2 && file.size <= WEB_SINGLE_UPLOAD_MAX_BYTES
+    let confirmation = canUploadSingleWebObject(file, session)
       ? await uploadSingleWebObject(file, encrypted, folderId, fastDisplay, signal, partLimiter, tracker)
       : null;
     if (!confirmation) {
@@ -7096,6 +7097,12 @@ async function drainUploadVideoDetails() {
       uploadVideoDetailsController = null;
     }
   }
+}
+
+function canUploadSingleWebObject(file, session) {
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  return session?.webTransferV2 && file.size <= WEB_SINGLE_UPLOAD_MAX_BYTES
+    && !connection?.saveData && !["slow-2g", "2g", "3g"].includes(connection?.effectiveType);
 }
 
 async function uploadSingleWebObject(file, encrypted, folderId, fastDisplay, signal, partLimiter, tracker) {
@@ -7228,7 +7235,7 @@ function uploadPartRequest(path, body, signal, onProgress, headers = null) {
     request.setRequestHeader("Content-Type", "application/octet-stream");
     if (headers) {
       for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
-      request.timeout = 120000;
+      request.timeout = WEB_SINGLE_UPLOAD_TIMEOUT_MS;
     }
     request.upload.onprogress = (event) => onProgress?.(Number(event.loaded || 0), Number(event.total || body.byteLength || body.size || 0));
     request.onload = () => {
