@@ -10,7 +10,7 @@ import { handleWindowsUpdates, abortStaleWindowsUploads } from "./windows-update
 import { fileContentVersion } from "./file-version.js";
 
 const BASE_PATH = "/cloud";
-const APP_BUILD_ID = "cloud-38db66074fe9";
+const APP_BUILD_ID = "cloud-b2f3891bde17";
 const SESSION_COOKIE = "troom_cloud_session";
 const SHARE_SESSION_COOKIE = "troom_cloud_share_session";
 const SESSION_ALGORITHM = "HMAC";
@@ -21,6 +21,8 @@ const authorizedSessions = new WeakMap();
 const MIN_MULTIPART_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_CHUNK_BYTES = 64 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
+const MAX_WEB_SINGLE_UPLOAD_BYTES = 32 * 1024 * 1024;
+const MAX_WEB_MOVE_BATCH = 20;
 const MAX_FILE_BYTES = MAX_MULTIPART_CHUNK_BYTES * MAX_MULTIPART_PARTS - MAX_MULTIPART_PARTS * 32;
 
 const ACCOUNTS = [
@@ -326,6 +328,17 @@ async function handleApi(request, env, url, path, context, windowsSession = null
   if (path === "/api/legacy-folders" && request.method === "GET") return listLegacyFolders(env, session);
   if (path === "/api/folders" && request.method === "POST") return createFolder(request, env, session);
   if (path === "/api/uploads" && request.method === "POST") return createUpload(request, env, session);
+  const webUpload = path.match(/^\/api\/uploads\/web\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/);
+  if (webUpload && ["GET", "PUT"].includes(request.method)) {
+    if (windowsSession) throw new HttpError(403, "Web用の転送APIです。");
+    if (request.method === "PUT" && env.WEB_TRANSFER_V2 !== "true") throw new HttpError(501, "新しい転送経路は停止中です。");
+    return uploadWebObject(webUpload[1], request, env, session);
+  }
+  if (path === "/api/files/batch-move" && request.method === "POST") {
+    if (windowsSession) throw new HttpError(403, "Web用の転送APIです。");
+    if (env.WEB_TRANSFER_V2 !== "true") throw new HttpError(501, "新しい転送経路は停止中です。");
+    return moveFilesBatch(request, env, session);
+  }
   if (path === "/api/trash" && request.method === "GET") return listTrash(env, session);
   if (path === "/api/trash" && request.method === "DELETE") return emptyTrash(env, session);
   if (path === "/api/usage" && request.method === "GET") return getUsage(env, session);
@@ -460,7 +473,7 @@ async function completePasskeyHandoff(request, env, url, context) {
   const headers = new Headers({ "Set-Cookie": sessionCookie(token, policy, url.protocol === "https:") });
   await audit(env, "passkey_login", session, null, null);
   await recordSecurityAudit(env, request, { service: "cloud", eventType: "passkey_login_success", outcome: "success", identityId: handoff.identityId, serviceLinkId: handoff.serviceLinkId, serviceAccountId: handoff.serviceAccountId, role: account.role, authMethod: "passkey", sessionId: session.sessionId, credentialId: handoff.credentialId, expiresAt: session.exp, startedAt: session.startedAt, sessionVersion: cloudSessionVersion(env), passkeySessionEpoch: handoff.sessionEpoch, details: { cloudScopeId: session.cloudScopeId || null } });
-  return json({ authenticated: true, ...publicSession(session) }, 200, headers);
+  return json({ authenticated: true, ...publicSession(session, env) }, 200, headers);
 }
 
 async function getCryptoConfig(env, session) {
@@ -1873,34 +1886,132 @@ async function createUpload(request, env, session) {
   await requireFolderAccess(env, folderId, session);
   const objectKey = `originals/${crypto.randomUUID()}`;
   const upload = await env.FILES.createMultipartUpload(objectKey, { httpMetadata: { contentType: "application/octet-stream" } });
-  const result = await env.DB.prepare(`
+  const result = await insertUploadingFile(env, session, { folderId, objectKey, sizeBytes, uploadId: upload.uploadId, encrypted, display }).run();
+  const id = Number(result.meta.last_row_id);
+  await audit(env, "upload_started", session, "file", id, { encrypted: true, sizeBytes });
+  return json({ id, uploadId: upload.uploadId, chunkSize: encrypted.chunkSizeBytes }, 201);
+}
+
+function insertUploadingFile(env, session, { folderId, objectKey, sizeBytes, uploadId, encrypted, display }) {
+  return env.DB.prepare(`
     INSERT INTO cloud_files (folder_id, object_key, original_name, mime_type, media_kind, size_bytes,
       multipart_upload_id, created_by, crypto_version, encrypted_metadata, metadata_iv,
       wrapped_file_key, file_key_iv, encrypted_size_bytes, chunk_size_bytes, chunk_count,
       display_metadata_version, display_name, display_mime_type, display_media_kind,
       display_last_modified, display_duration_seconds)
     VALUES (?, ?, '[encrypted]', 'application/octet-stream', 'other', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).bind(folderId, objectKey, sizeBytes, upload.uploadId, session.role, encrypted.encryptedMetadata,
+    ${uploadId === null ? "ON CONFLICT(object_key) DO NOTHING" : ""}
+  `).bind(folderId, objectKey, sizeBytes, uploadId, session.role, encrypted.encryptedMetadata,
     encrypted.metadataIv, encrypted.wrappedFileKey, encrypted.fileKeyIv, encrypted.encryptedSizeBytes,
     encrypted.chunkSizeBytes, encrypted.chunkCount, display ? 1 : 0, display?.name || null,
     display?.mimeType || null, display?.mediaKind || null, display?.lastModified || null,
-    display?.durationSeconds || null).run();
-  const id = Number(result.meta.last_row_id);
-  await audit(env, "upload_started", session, "file", id, { encrypted: true, sizeBytes });
-  return json({ id, uploadId: upload.uploadId, chunkSize: encrypted.chunkSizeBytes }, 201);
+    display?.durationSeconds || null);
+}
+
+async function uploadWebObject(operation, request, env, session) {
+  requireUpload(session);
+  const started = performance.now();
+  const key = "originals/web-" + await sha256Base64Url(session.sessionId + ":" + operation);
+  const readRecord = () => env.DB.prepare("SELECT * FROM cloud_files WHERE object_key = ?").bind(key).first();
+  let file = await readRecord();
+  if (request.method === "GET") {
+    if (!file || file.deleted_at || file.status === "failed") throw new HttpError(404, "アップロードを確認できません。");
+    await requireFolderAccess(env, file.folder_id, session);
+    return json({ verified: file.status === "ready", id: file.id, storedBytes: file.status === "ready" ? file.encrypted_size_bytes : 0 });
+  }
+
+  const header = request.headers.get("X-TCloud-Upload");
+  if (!header || header.length > 10000) throw new HttpError(400, "アップロード情報を確認してください。");
+  let body;
+  try { body = JSON.parse(new TextDecoder().decode(base64UrlToBytes(header))); } catch {
+    throw new HttpError(400, "アップロード情報を確認してください。");
+  }
+  const sizeBytes = Number(body?.sizeBytes);
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_WEB_SINGLE_UPLOAD_BYTES) {
+    throw new HttpError(413, "このサイズは分割アップロードを使用してください。");
+  }
+  if (body.cryptoVersion !== 1) throw new HttpError(400, "暗号化されたファイルだけ保存できます。");
+  const encrypted = normalizeEncryptedFile(body, sizeBytes);
+  if (!request.body || request.headers.get("Content-Type") !== "application/octet-stream"
+    || request.headers.get("Content-Encoding") || Number(request.headers.get("Content-Length")) !== encrypted.encryptedSizeBytes) {
+    throw new HttpError(400, "暗号化ファイルの送信サイズが一致しません。");
+  }
+  const folderId = optionalId(body.folderId);
+  if (!folderId) throw new HttpError(400, "保存先のフォルダが必要です。");
+  await requireFolder(env, folderId);
+  await requireFolderAccess(env, folderId, session);
+  const details = JSON.stringify({ encrypted: true, sizeBytes });
+  if (!file) {
+    const display = normalizeFastDisplayMetadata(body.fastDisplay);
+    await env.DB.batch([
+      insertUploadingFile(env, session, { folderId, objectKey: key, sizeBytes, uploadId: null, encrypted, display }),
+      env.DB.prepare("INSERT INTO cloud_audit_logs (event_type, actor_role, target_type, target_id, details_json) SELECT 'upload_started', ?, 'file', id, ? FROM cloud_files WHERE object_key = ? AND changes() = 1").bind(session.role, details, key)
+    ]);
+    file = await readRecord();
+  }
+  if (!file || file.deleted_at || file.folder_id !== folderId || file.encrypted_size_bytes !== encrypted.encryptedSizeBytes
+    || file.wrapped_file_key !== encrypted.wrappedFileKey || file.file_key_iv !== encrypted.fileKeyIv) {
+    throw new HttpError(409, "送信済みの操作情報を確認してください。");
+  }
+  if (file.status === "ready") return json({ verified: true, id: file.id, storedBytes: file.encrypted_size_bytes });
+  if (file.status !== "uploading" || Date.parse(file.created_at.replace(" ", "T") + "Z") < Date.now() - 20 * 60 * 1000) {
+    throw new HttpError(409, "このアップロードの確定期限が終了しました。");
+  }
+
+  const writeStarted = performance.now();
+  const uploadStream = new FixedLengthStream(encrypted.encryptedSizeBytes);
+  const pipe = new AbortController();
+  const forwarding = request.body.pipeTo(uploadStream.writable, { signal: AbortSignal.any([pipe.signal, AbortSignal.timeout(120000)]) });
+  // A conditional write can return before reading the body. Cancel that pipe
+  // and recover the object already stored for this operation.
+  forwarding.catch(() => {});
+  let stored;
+  try {
+    stored = await env.FILES.put(key, uploadStream.readable, {
+      onlyIf: new Headers({ "If-None-Match": "*" }), httpMetadata: { contentType: "application/octet-stream" }
+    });
+    if (stored) await forwarding;
+  } finally { pipe.abort(); }
+  stored ||= await env.FILES.head(key);
+  const written = performance.now();
+  if (stored?.size !== encrypted.encryptedSizeBytes) throw new HttpError(502, "保存サイズを照合できませんでした。");
+  const currentSession = await readSession(request, env);
+  assertSessionContext(request, currentSession);
+  if (!currentSession || currentSession.sessionId !== session.sessionId) throw new HttpError(401, "ログインし直してください。");
+  requireUpload(currentSession);
+  await requireFolderAccess(env, folderId, currentSession);
+  const [updated] = await env.DB.batch([
+    env.DB.prepare("UPDATE cloud_files SET status = 'ready', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'uploading' AND folder_id = ? AND deleted_at IS NULL").bind(file.id, folderId),
+    env.DB.prepare("INSERT INTO cloud_audit_logs (event_type, actor_role, target_type, target_id, details_json) SELECT 'upload_completed', ?, 'file', ?, ? WHERE changes() = 1").bind(session.role, file.id, details)
+  ]);
+  if (!updated.meta.changes) {
+    const committed = await readRecord();
+    if (committed?.status !== "ready" || committed.deleted_at || committed.folder_id !== folderId) {
+      throw new HttpError(409, "アップロードの状態が変わりました。");
+    }
+  }
+  return json({ verified: true, id: file.id, storedBytes: stored.size }, 200, {
+    "Server-Timing": "prepare;dur=" + (writeStarted - started).toFixed(1) + ", r2;dur=" + (written - writeStarted).toFixed(1)
+      + ", commit;dur=" + (performance.now() - written).toFixed(1)
+  });
 }
 
 async function uploadPart(id, partNumber, request, env, session) {
   requireUpload(session);
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) throw new HttpError(400, "分割番号が不正です。");
+  const start = performance.now();
   const file = await requireUploadingFile(env, id);
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
+  const authorized = performance.now();
   const upload = env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id);
   const part = await upload.uploadPart(partNumber, request.body);
+  const written = performance.now();
   if(session.windowsDeviceId)await env.DB.prepare("UPDATE cloud_windows_uploads SET created_at=CURRENT_TIMESTAMP WHERE upload_id=? AND device_id=? AND state='pending'")
     .bind(id,session.windowsDeviceId).run();
-  return json({ partNumber: part.partNumber, etag: part.etag });
+  return json({ partNumber: part.partNumber, etag: part.etag }, 200, {
+    "Server-Timing": "prepare;dur=" + (authorized - start).toFixed(1) + ", r2;dur=" + (written - authorized).toFixed(1)
+  });
 }
 
 async function completeUpload(id, request, env, session) {
@@ -1913,8 +2024,10 @@ async function completeUpload(id, request, env, session) {
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
   const upload = env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id);
+  const start = performance.now();
   await upload.complete(parts);
   const stored = await env.FILES.head(file.object_key);
+  const verifiedAt = performance.now();
   const expectedBytes = Number(file.encrypted_size_bytes || 0);
   const storedBytes = Number(stored?.size || 0);
   if (!stored || storedBytes !== expectedBytes) {
@@ -1924,7 +2037,9 @@ async function completeUpload(id, request, env, session) {
   }
   await env.DB.prepare("UPDATE cloud_files SET status = 'ready', multipart_upload_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
   await audit(env, "upload_completed", session, "file", id, { encrypted: Number(file.crypto_version) === 1, sizeBytes: file.size_bytes });
-  return json({ ok: true, id, verified: true, storedBytes });
+  return json({ ok: true, id, verified: true, storedBytes }, 200, {
+    "Server-Timing": "r2;dur=" + (verifiedAt - start).toFixed(1) + ", commit;dur=" + (performance.now() - verifiedAt).toFixed(1)
+  });
 }
 
 async function cancelUpload(id, env, session) {
@@ -1968,11 +2083,40 @@ async function windowsMetadataCondition(env,session,body,kind,id) {
     values:[kind,id,body.windowsExpectedRevision,body.windowsEpoch,session.windowsDeviceId]};
 }
 
-async function updateFile(id, request, env, session) {
+async function moveFilesBatch(request, env, session) {
+  requireFileEdit(session);
+  const body = await readJson(request, 24576);
+  const folderId = optionalId(body?.folderId);
+  const items = body?.items;
+  if (!folderId || !Array.isArray(items) || !items.length || items.length > MAX_WEB_MOVE_BATCH
+    || items.some(item => !optionalId(item?.id) || !optionalId(item.expectedFolderId))
+    || new Set(items.map(item => Number(item.id))).size !== items.length) {
+    throw new HttpError(400, "移動するファイルの情報を確認してください。");
+  }
+  const results = [];
+  for (let start = 0; start < items.length; start += 4) {
+    results.push(...await Promise.all(items.slice(start, start + 4).map(async item => {
+      const id = Number(item.id);
+      try {
+        await updateFile(id, request, env, session, {
+          folderId, expectedFolderId: item.expectedFolderId,
+          wrappedFileKey: item.wrappedFileKey, fileKeyIv: item.fileKeyIv,
+        });
+        return { id, ok: true };
+      } catch (error) {
+        return { id, ok: false, status: error instanceof HttpError ? error.status : 500,
+          message: error instanceof HttpError ? error.message : "移動結果を確認できませんでした。" };
+      }
+    })));
+  }
+  return json({ results });
+}
+
+async function updateFile(id, request, env, session, move = null) {
   requireFileEdit(session);
   const file = await requireReadyFile(env, id, false);
   const unlocked = await requireFolderAccess(env, file.folder_id, session);
-  const body = await readJson(request, 16384);
+  const body = move || await readJson(request, 16384);
   const windowsCondition=await windowsMetadataCondition(env,session,body,'file',id);
   const moving = Object.prototype.hasOwnProperty.call(body, "folderId");
   const conditionalMove = moving && Object.prototype.hasOwnProperty.call(body, "expectedFolderId");
@@ -2031,7 +2175,8 @@ async function updateFile(id, request, env, session) {
         file.folder_id, file.wrapped_file_key, file.file_key_iv,
         ...(updatingMetadata ? [expectedMetadata?.expectedEncryptedMetadata ?? file.encrypted_metadata,
           expectedMetadata?.expectedMetadataIv ?? file.metadata_iv] : []),...windowsCondition.values).run();
-    if (result.meta?.changes !== 1) throw new HttpError(409, "ファイルが変更されています。最新の状態を読み込み直してください。");
+    // The unique ID limits the UPDATE to one file. D1 can also count trigger writes.
+    if (!result.meta?.changes) throw new HttpError(409, "ファイルが変更されています。最新の状態を読み込み直してください。");
     await audit(env, "file_updated", session, "file", id, { encrypted: true, moved: moving, folderId });
     return json({ ok: true });
   }
@@ -2047,7 +2192,7 @@ async function updateFile(id, request, env, session) {
     folder_id = CASE WHEN ? THEN ? ELSE folder_id END, updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND status = 'ready' AND deleted_at IS NULL AND folder_id IS ? ${updatingName ? "AND original_name IS ?" : ""}`)
     .bind(updatingName ? 1 : 0, name, moving ? 1 : 0, folderId, id, file.folder_id, ...(updatingName ? [file.original_name] : [])).run();
-  if (result.meta?.changes !== 1) throw new HttpError(409, "ファイルが変更されています。最新の状態を読み込み直してください。");
+  if (!result.meta?.changes) throw new HttpError(409, "ファイルが変更されています。最新の状態を読み込み直してください。");
   await audit(env, "file_updated", session, "file", id, { name, folderId });
   return json({ ok: true });
 }
@@ -2978,7 +3123,14 @@ async function executeTrashRun(env, source, session, onlyFileId = null) {
 
 async function abortStaleUploads(env) {
   await abortStaleWindowsUploads(env);
-  const stale = await env.DB.prepare("SELECT id, object_key, multipart_upload_id FROM cloud_files WHERE status = 'uploading' AND created_by NOT LIKE 'windows:%' AND created_at < datetime('now', '-1 day') LIMIT 100").all();
+  const expiredWeb = await env.DB.prepare("SELECT id, object_key FROM cloud_files WHERE status IN ('uploading', 'failed') AND object_key GLOB 'originals/web-*' AND multipart_upload_id IS NULL AND deleted_at IS NULL AND created_at < datetime('now', '-1 day') LIMIT 100").all();
+  for (const file of expiredWeb.results || []) {
+    const claim = await env.DB.prepare("UPDATE cloud_files SET status = 'failed' WHERE id = ? AND status IN ('uploading', 'failed') AND deleted_at IS NULL").bind(file.id).run();
+    if (!claim.meta.changes) continue;
+    try { await env.FILES.delete(file.object_key); } catch { continue; }
+    await env.DB.prepare("DELETE FROM cloud_files WHERE id = ? AND status = 'failed' AND deleted_at IS NULL").bind(file.id).run();
+  }
+  const stale = await env.DB.prepare("SELECT id, object_key, multipart_upload_id FROM cloud_files WHERE status = 'uploading' AND multipart_upload_id IS NOT NULL AND created_by NOT LIKE 'windows:%' AND created_at < datetime('now', '-1 day') LIMIT 100").all();
   for (const file of stale.results || []) {
     try { await env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id).abort(); } catch {}
     await env.DB.prepare("DELETE FROM cloud_files WHERE id = ? AND status = 'uploading' AND deleted_at IS NULL").bind(file.id).run();
@@ -3229,7 +3381,7 @@ async function requireReadyFile(env, id, allowDeleted) {
 }
 
 async function requireUploadingFile(env, id) {
-  const file = await env.DB.prepare("SELECT * FROM cloud_files WHERE id = ? AND status = 'uploading'").bind(id).first();
+  const file = await env.DB.prepare("SELECT * FROM cloud_files WHERE id = ? AND status = 'uploading' AND multipart_upload_id IS NOT NULL").bind(id).first();
   if (!file) throw new HttpError(404, "アップロード情報が見つかりません。");
   return file;
 }
@@ -3811,7 +3963,7 @@ function validateRsaPublicJwk(value) {
   return { kty: "RSA", alg: "RSA-OAEP-256", ext: true, key_ops: ["encrypt"], n, e };
 }
 function optionalId(value) { const id = Number(value); return Number.isInteger(id) && id > 0 ? id : null; }
-function publicSession(session) { return { identityId: session.identityId || null, credentialId: session.credentialId || null, sessionVersion: session.version || null, passkeySessionEpoch: session.passkeySessionEpoch || null, cloudScopeId: session.cloudScopeId || null, role: session.role, accountName: accountDisplayName({ service: "cloud", identityId: session.identityId, accountId: session.serviceAccountId || session.role, role: session.role }, session.label), loginId: session.loginId, credentialSalt: session.credentialSalt, sessionCacheId: session.sessionId, expiresAt: session.exp, authMethod: session.authMethod || "password", ...(session.folderScopes ? { folderScopes: session.folderScopes } : {}), rootFolderId: session.rootFolderId || null, serviceLinkId: session.serviceLinkId || null, serviceAccountId: session.serviceAccountId || session.role, canUpload: session.canUpload, canDelete: session.canDelete, canTrashUnlockedFiles: session.canTrashUnlockedFiles, canEditFiles: session.canEditFiles, canEditFolders: session.canEditFolders, canRenameUnlockedItems: session.canRenameUnlockedItems, canViewHistory: session.canViewHistory, canRequestDelete: session.canRequestDelete, canReviewDeletion: session.canReviewDeletion }; }
+function publicSession(session, env) { return { webTransferV2: env?.WEB_TRANSFER_V2 === "true", identityId: session.identityId || null, credentialId: session.credentialId || null, sessionVersion: session.version || null, passkeySessionEpoch: session.passkeySessionEpoch || null, cloudScopeId: session.cloudScopeId || null, role: session.role, accountName: accountDisplayName({ service: "cloud", identityId: session.identityId, accountId: session.serviceAccountId || session.role, role: session.role }, session.label), loginId: session.loginId, credentialSalt: session.credentialSalt, sessionCacheId: session.sessionId, expiresAt: session.exp, authMethod: session.authMethod || "password", ...(session.folderScopes ? { folderScopes: session.folderScopes } : {}), rootFolderId: session.rootFolderId || null, serviceLinkId: session.serviceLinkId || null, serviceAccountId: session.serviceAccountId || session.role, canUpload: session.canUpload, canDelete: session.canDelete, canTrashUnlockedFiles: session.canTrashUnlockedFiles, canEditFiles: session.canEditFiles, canEditFolders: session.canEditFolders, canRenameUnlockedItems: session.canRenameUnlockedItems, canViewHistory: session.canViewHistory, canRequestDelete: session.canRequestDelete, canReviewDeletion: session.canReviewDeletion }; }
 function configuredLoginId(env, role) {
   const roleSpecific = role === "admin" ? env.ADMIN_LOGIN_ID : env.SUBADMIN_LOGIN_ID;
   return String(roleSpecific || env.LOGIN_ID || "").trim().toLowerCase();
