@@ -10,7 +10,7 @@ import { handleWindowsUpdates, abortStaleWindowsUploads } from "./windows-update
 import { fileContentVersion } from "./file-version.js";
 
 const BASE_PATH = "/cloud";
-const APP_BUILD_ID = "cloud-f53580d2b930";
+const APP_BUILD_ID = "cloud-f237f4a7a153";
 const SESSION_COOKIE = "troom_cloud_session";
 const SHARE_SESSION_COOKIE = "troom_cloud_share_session";
 const SESSION_ALGORITHM = "HMAC";
@@ -1911,7 +1911,7 @@ function insertUploadingFile(env, session, { folderId, objectKey, sizeBytes, upl
 
 async function uploadWebObject(operation, request, env, session) {
   requireUpload(session);
-  const started = performance.now();
+  const started = Date.now();
   const key = "originals/web-" + await sha256Base64Url(session.sessionId + ":" + operation);
   const readRecord = () => env.DB.prepare("SELECT * FROM cloud_files WHERE object_key = ?").bind(key).first();
   let file = await readRecord();
@@ -1959,7 +1959,7 @@ async function uploadWebObject(operation, request, env, session) {
     throw new HttpError(409, "このアップロードの確定期限が終了しました。");
   }
 
-  const writeStarted = performance.now();
+  const writeStarted = Date.now();
   const uploadStream = new FixedLengthStream(encrypted.encryptedSizeBytes);
   const pipe = new AbortController();
   const forwarding = request.body.pipeTo(uploadStream.writable, { signal: AbortSignal.any([pipe.signal, AbortSignal.timeout(WEB_SINGLE_UPLOAD_TIMEOUT_MS)]) });
@@ -1974,7 +1974,7 @@ async function uploadWebObject(operation, request, env, session) {
     if (stored) await forwarding;
   } finally { pipe.abort(); }
   stored ||= await env.FILES.head(key);
-  const written = performance.now();
+  const written = Date.now();
   if (stored?.size !== encrypted.encryptedSizeBytes) throw new HttpError(502, "保存サイズを照合できませんでした。");
   const currentSession = await readSession(request, env);
   assertSessionContext(request, currentSession);
@@ -1993,21 +1993,21 @@ async function uploadWebObject(operation, request, env, session) {
   }
   return json({ verified: true, id: file.id, storedBytes: stored.size }, 200, {
     "Server-Timing": "prepare;dur=" + (writeStarted - started).toFixed(1) + ", r2;dur=" + (written - writeStarted).toFixed(1)
-      + ", commit;dur=" + (performance.now() - written).toFixed(1)
+      + ", commit;dur=" + (Date.now() - written).toFixed(1)
   });
 }
 
 async function uploadPart(id, partNumber, request, env, session) {
   requireUpload(session);
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) throw new HttpError(400, "分割番号が不正です。");
-  const start = performance.now();
+  const start = Date.now();
   const file = await requireUploadingFile(env, id);
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
-  const authorized = performance.now();
+  const authorized = Date.now();
   const upload = env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id);
   const part = await upload.uploadPart(partNumber, request.body);
-  const written = performance.now();
+  const written = Date.now();
   if(session.windowsDeviceId)await env.DB.prepare("UPDATE cloud_windows_uploads SET created_at=CURRENT_TIMESTAMP WHERE upload_id=? AND device_id=? AND state='pending'")
     .bind(id,session.windowsDeviceId).run();
   return json({ partNumber: part.partNumber, etag: part.etag }, 200, {
@@ -2025,10 +2025,10 @@ async function completeUpload(id, request, env, session) {
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
   const upload = env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id);
-  const start = performance.now();
+  const start = Date.now();
   await upload.complete(parts);
   const stored = await env.FILES.head(file.object_key);
-  const verifiedAt = performance.now();
+  const verifiedAt = Date.now();
   const expectedBytes = Number(file.encrypted_size_bytes || 0);
   const storedBytes = Number(stored?.size || 0);
   if (!stored || storedBytes !== expectedBytes) {
@@ -2039,7 +2039,7 @@ async function completeUpload(id, request, env, session) {
   await env.DB.prepare("UPDATE cloud_files SET status = 'ready', multipart_upload_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
   await audit(env, "upload_completed", session, "file", id, { encrypted: Number(file.crypto_version) === 1, sizeBytes: file.size_bytes });
   return json({ ok: true, id, verified: true, storedBytes }, 200, {
-    "Server-Timing": "r2;dur=" + (verifiedAt - start).toFixed(1) + ", commit;dur=" + (performance.now() - verifiedAt).toFixed(1)
+    "Server-Timing": "r2;dur=" + (verifiedAt - start).toFixed(1) + ", commit;dur=" + (Date.now() - verifiedAt).toFixed(1)
   });
 }
 
