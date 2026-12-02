@@ -4,6 +4,14 @@
     return totalFiles > 1 ? Math.max(1, Math.ceil(limit / 2)) : limit;
   }
 
+  function multipartFrames({ chunkSizeBytes, chunkCount }, targetBytes, parallelParts) {
+    const bySize = Math.floor(targetBytes / chunkSizeBytes);
+    // Near the single-request cutoff, spread the existing frames over the
+    // available sockets. Keep a fixed frame count once a multipart starts.
+    const toKeepSocketsBusy = Math.ceil(chunkCount / parallelParts);
+    return Math.max(1, Math.min(bySize, toKeepSocketsBusy));
+  }
+
   function createUploadLimiter(limit) {
     let active = 0;
     const queue = [];
@@ -141,5 +149,5 @@
     return minutes ? `${hours}時間${minutes}分` : `${hours}時間`;
   }
 
-  globalThis.TCloudTransfer = Object.freeze({ createLimiter: createUploadLimiter, connectionLimitForFile, createTracker, formatRate: formatTransferRate, formatDuration: formatTransferDuration });
+  globalThis.TCloudTransfer = Object.freeze({ createLimiter: createUploadLimiter, connectionLimitForFile, multipartFrames, createTracker, formatRate: formatTransferRate, formatDuration: formatTransferDuration });
 })();

@@ -167,3 +167,105 @@ test("batch move preserves partial outcomes and the switch restores the individu
     assert.equal((await api("/api/files/2?legacy", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folderId: 2, expectedFolderId: 1 }) })).status, 200);
   } finally { await runtime.dispose(); }
 });
+
+test("packed multipart stores ordinary crypto frames and recovers after R2 completion without republishing", async () => {
+  const { runtime, db, bucket, api } = await fixture();
+  try {
+    const folderKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+    const file = await encryptFixture(17 * 1024 * 1024 + 29, folderKey);
+    const operation = crypto.randomUUID();
+    const begin = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      ...file.packaged.payload, folderId: 1, packedMultipart: { operation, frames: 2 },
+    }) };
+    const legacy = await api("/api/uploads?legacy", begin);
+    assert.equal(legacy.status, 201);
+    assert.equal((await legacy.json()).multipartFrames, undefined);
+    const response = await api("/api/uploads", begin);
+    assert.equal(response.status, 201, await response.clone().text());
+    const init = await response.json();
+    assert.equal(init.multipartFrames, 2);
+    const operationHeaders = { "X-TCloud-Multipart": operation };
+    const putPart = (number, bytes, headers = operationHeaders, session) => api("/api/uploads/" + init.id + "/parts/" + number, {
+      method: "PUT", body: bytes, headers: {
+        "Content-Type": "application/octet-stream", "Content-Length": String(bytes.length), ...headers,
+      },
+    }, session);
+    const bodies = [Buffer.concat(file.chunks.slice(0, 2)), Buffer.from(file.chunks[2])];
+    assert.equal((await putPart(1, Buffer.alloc(64), {})).status, 403);
+    assert.equal((await putPart(1, Buffer.alloc(64))).status, 400);
+    assert.equal((await putPart(1, Buffer.alloc(64), operationHeaders, "other-session")).status, 403);
+    assert.equal((await putPart(3, Buffer.alloc(64))).status, 400);
+    const parts = [];
+    for (const [index, body] of bodies.entries()) {
+      const part = await putPart(index + 1, body);
+      assert.equal(part.status, 200, await part.clone().text());
+      parts.push(await part.json());
+    }
+    const repeat = await putPart(1, bodies[0]);
+    assert.equal(repeat.status, 200);
+    // R2 part ETags are opaque. Only the most recent successful reply is used.
+    parts[0] = await repeat.json();
+    assert.equal(parts[0].partNumber, 1);
+    const complete = (chunks, headers = {}) => ({
+      method: "POST", body: JSON.stringify({ parts: chunks }),
+      headers: { ...operationHeaders, "Content-Type": "application/json", ...headers },
+    });
+    const path = "/api/uploads/" + init.id + "/complete";
+    assert.equal((await api(path, complete(parts.slice().reverse()))).status, 400);
+    assert.equal((await api(path, complete(parts, { "X-Fixture-Revoke": "yes" }))).status, 401, "a successful R2 write cannot bypass reauthorization");
+    let row = await db.prepare("SELECT * FROM cloud_files WHERE id = ?").bind(init.id).first();
+    assert.equal(row.status, "uploading");
+    assert.equal((await bucket.head(row.object_key)).size, file.packaged.payload.encryptedSizeBytes);
+    const confirmed = await api(path + "?legacy", complete(parts));
+    assert.equal(confirmed.status, 200, await confirmed.clone().text());
+    const result = await confirmed.json();
+    assert.equal(result.storedBytes, file.body.length);
+    assert.deepEqual(await (await api(path, complete(parts))).json(), result);
+    assert.equal((await api(path, complete(parts), "other-session")).status, 403);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM cloud_audit_logs WHERE target_id = ? AND event_type = 'upload_completed'").bind(init.id).first()).n, 1);
+    row = await db.prepare("SELECT * FROM cloud_files WHERE id = ?").bind(init.id).first();
+    assert.equal(row.status, "ready");
+    assert.equal(row.multipart_upload_id, null);
+    const unlocked = await TRoomCrypto.unlockFileKey(file.packaged.payload, folderKey);
+    const offset = file.chunks[0].length + file.chunks[1].length;
+    const last = await bucket.get(row.object_key, { range: { offset, length: file.chunks[2].length } });
+    const lastPlain = await TRoomCrypto.decryptFileChunk(unlocked, await last.arrayBuffer(), 2);
+    assert.deepEqual(lastPlain, file.data.subarray(2 * file.packaged.payload.chunkSizeBytes));
+    assert.equal((await api("/api/uploads/" + init.id, { method: "DELETE", headers: operationHeaders })).status, 404);
+    assert.ok(await bucket.head(row.object_key));
+
+    const abandonedOperation = crypto.randomUUID();
+    const abandoned = await (await api("/api/uploads", { ...begin, body: JSON.stringify({
+      ...file.packaged.payload, folderId: 1, packedMultipart: { operation: abandonedOperation, frames: 2 },
+    }) })).json();
+    const abandonedPath = "/api/uploads/" + abandoned.id;
+    assert.equal((await api(abandonedPath, { method: "DELETE", headers: operationHeaders })).status, 403);
+    assert.equal((await api(abandonedPath, { method: "DELETE", headers: { "X-TCloud-Multipart": abandonedOperation } })).status, 200);
+    assert.equal(await db.prepare("SELECT id FROM cloud_files WHERE id = ?").bind(abandoned.id).first(), null);
+
+    const pendingFile = await encryptFixture(256, folderKey);
+    const pendingOperation = crypto.randomUUID();
+    const pending = await (await api("/api/uploads", { ...begin, body: JSON.stringify({
+      ...pendingFile.packaged.payload, folderId: 1, packedMultipart: { operation: pendingOperation, frames: 1 },
+    }) })).json();
+    const pendingPath = "/api/uploads/" + pending.id;
+    const pendingPart = await api(pendingPath + "/parts/1", { method: "PUT", body: pendingFile.body, headers: {
+      "Content-Type": "application/octet-stream", "Content-Length": String(pendingFile.body.length),
+      "X-TCloud-Multipart": pendingOperation,
+    } });
+    assert.equal(pendingPart.status, 200);
+    const partInfo = await pendingPart.json();
+    assert.equal((await api(pendingPath + "/complete", complete([partInfo], {
+      "X-TCloud-Multipart": pendingOperation, "X-Fixture-Revoke": "yes",
+    }))).status, 401);
+    const pendingRow = await db.prepare("SELECT * FROM cloud_files WHERE id = ?").bind(pending.id).first();
+    assert.ok(await bucket.head(pendingRow.object_key));
+    await db.prepare("UPDATE cloud_files SET created_at = datetime('now', '-2 days') WHERE id = ?").bind(pending.id).run();
+    await api("/test/cleanup");
+    assert.ok(await bucket.head(pendingRow.object_key), "cleanup keeps a recently active transfer");
+    await db.prepare("UPDATE cloud_files SET updated_at = datetime('now', '-2 days') WHERE id = ?").bind(pending.id).run();
+    await api("/test/cleanup");
+    assert.equal(await bucket.head(pendingRow.object_key), null);
+    assert.ok(await bucket.head(row.object_key), "cleanup never changes a published file");
+  } finally { await runtime.dispose(); }
+});

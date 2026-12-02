@@ -10,7 +10,7 @@ import { handleWindowsUpdates, abortStaleWindowsUploads } from "./windows-update
 import { fileContentVersion } from "./file-version.js";
 
 const BASE_PATH = "/cloud";
-const APP_BUILD_ID = "cloud-f237f4a7a153";
+const APP_BUILD_ID = "cloud-1eb592566761";
 const SESSION_COOKIE = "troom_cloud_session";
 const SHARE_SESSION_COOKIE = "troom_cloud_share_session";
 const SESSION_ALGORITHM = "HMAC";
@@ -22,6 +22,8 @@ const MIN_MULTIPART_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_MULTIPART_CHUNK_BYTES = 64 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
 const MAX_WEB_SINGLE_UPLOAD_BYTES = 32 * 1024 * 1024;
+const WEB_MULTIPART_KEY_PREFIX = "originals/multipart-web-";
+const WEB_UPLOAD_OPERATION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const WEB_SINGLE_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_WEB_MOVE_BATCH = 20;
 const MAX_FILE_BYTES = MAX_MULTIPART_CHUNK_BYTES * MAX_MULTIPART_PARTS - MAX_MULTIPART_PARTS * 32;
@@ -377,7 +379,7 @@ async function handleApi(request, env, url, path, context, windowsSession = null
   const completeMatch = path.match(/^\/api\/uploads\/(\d+)\/complete$/);
   if (completeMatch && request.method === "POST") return completeUpload(Number(completeMatch[1]), request, env, session);
   const cancelMatch = path.match(/^\/api\/uploads\/(\d+)$/);
-  if (cancelMatch && request.method === "DELETE") return cancelUpload(Number(cancelMatch[1]), env, session);
+  if (cancelMatch && request.method === "DELETE") return cancelUpload(Number(cancelMatch[1]), env, session, request);
 
   const fileMatch = path.match(/^\/api\/files\/(\d+)$/);
   if (fileMatch && request.method === "GET") return getFile(Number(fileMatch[1]), env, session, request);
@@ -1885,12 +1887,24 @@ async function createUpload(request, env, session) {
   if (!folderId) throw new HttpError(400, "ファイルはPW付きフォルダ内に保存してください。");
   await requireFolder(env, folderId);
   await requireFolderAccess(env, folderId, session);
-  const objectKey = `originals/${crypto.randomUUID()}`;
+  const packed = env.WEB_TRANSFER_V2 === "true" && !session.windowsDeviceId ? body.packedMultipart : undefined;
+  const frames = packed === undefined ? 0 : packed?.frames;
+  if (packed !== undefined && (typeof packed?.operation !== "string" || !WEB_UPLOAD_OPERATION.test(packed.operation) || !Number.isInteger(frames) || frames < 1
+    || frames * encrypted.chunkSizeBytes > MAX_MULTIPART_CHUNK_BYTES || frames > encrypted.chunkCount)) {
+    throw new HttpError(400, "アップロードの分割情報が不正です。");
+  }
+  const objectKey = frames ? await packedMultipartKey(session, packed.operation, frames) : `originals/${crypto.randomUUID()}`;
   const upload = await env.FILES.createMultipartUpload(objectKey, { httpMetadata: { contentType: "application/octet-stream" } });
-  const result = await insertUploadingFile(env, session, { folderId, objectKey, sizeBytes, uploadId: upload.uploadId, encrypted, display }).run();
+  let result;
+  try {
+    result = await insertUploadingFile(env, session, { folderId, objectKey, sizeBytes, uploadId: upload.uploadId, encrypted, display }).run();
+  } catch (error) {
+    if (frames) await upload.abort().catch(() => {});
+    throw error;
+  }
   const id = Number(result.meta.last_row_id);
   await audit(env, "upload_started", session, "file", id, { encrypted: true, sizeBytes });
-  return json({ id, uploadId: upload.uploadId, chunkSize: encrypted.chunkSizeBytes }, 201);
+  return json({ id, uploadId: upload.uploadId, chunkSize: encrypted.chunkSizeBytes, ...(frames ? { multipartFrames: frames } : {}) }, 201);
 }
 
 function insertUploadingFile(env, session, { folderId, objectKey, sizeBytes, uploadId, encrypted, display }) {
@@ -2004,6 +2018,19 @@ async function uploadPart(id, partNumber, request, env, session) {
   const file = await requireUploadingFile(env, id);
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
+  const frames = packedMultipartFrames(file);
+  if (frames) {
+    await requirePackedMultipartOperation(file, request, session, frames);
+    const framesBefore = (partNumber - 1) * frames;
+    const remainingFrames = file.chunk_count - framesBefore;
+    const frameBytes = Math.min(file.size_bytes - framesBefore * file.chunk_size_bytes, frames * file.chunk_size_bytes);
+    const expected = frameBytes + Math.min(frames, remainingFrames) * 32;
+    if (remainingFrames <= 0 || !request.body || request.headers.get("Content-Type") !== "application/octet-stream"
+      || request.headers.has("Content-Encoding") || Number(request.headers.get("Content-Length")) !== expected) {
+      throw new HttpError(400, "アップロードの分割サイズが一致しません。");
+    }
+    await touchPackedMultipart(file, env);
+  }
   const authorized = Date.now();
   const upload = env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id);
   const part = await upload.uploadPart(partNumber, request.body);
@@ -2020,7 +2047,11 @@ async function completeUpload(id, request, env, session) {
   const body = await readJson(request, 1000000);
   if (!Array.isArray(body.parts) || !body.parts.length || body.parts.length > 10000) throw new HttpError(400, "アップロード情報が不正です。");
   const parts = body.parts.map((part) => ({ partNumber: Number(part.partNumber), etag: String(part.etag || "") }));
+  if (request.headers.has("X-TCloud-Multipart")) {
+    return completePackedMultipart(id, parts, request, env, session);
+  }
   const file = await requireUploadingFile(env, id);
+  if (packedMultipartFrames(file)) throw new HttpError(409, "元のアップロード操作から確定してください。");
   if(file.created_by.startsWith('windows:'))throw new HttpError(409,"Windowsのアップロードは同期アプリから確定してください。");
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
@@ -2043,12 +2074,93 @@ async function completeUpload(id, request, env, session) {
   });
 }
 
-async function cancelUpload(id, env, session) {
+function packedMultipartFrames(file) {
+  return Number(file.object_key.match(/^originals\/multipart-web-([1-8])-[A-Za-z0-9_-]{43}$/)?.[1] || 0);
+}
+
+async function packedMultipartKey(session, operation, frames) {
+  return WEB_MULTIPART_KEY_PREFIX + frames + "-" + await sha256Base64Url(session.sessionId + ":" + operation);
+}
+
+async function requirePackedMultipartOperation(file, request, session, frames) {
+  const operation = request?.headers.get("X-TCloud-Multipart");
+  if (session.windowsDeviceId || !frames || !WEB_UPLOAD_OPERATION.test(operation)
+    || file.object_key !== await packedMultipartKey(session, operation, frames)) {
+    throw new HttpError(403, "元のアップロード操作を確認できません。");
+  }
+}
+
+async function touchPackedMultipart(file, env) {
+  const lastSeen = Date.parse(file.updated_at.replace(" ", "T") + "Z");
+  if (Date.now() - lastSeen < 5 * 60 * 1000) return;
+  const touched = await env.DB.prepare("UPDATE cloud_files SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'uploading' AND deleted_at IS NULL").bind(file.id).run();
+  if (!touched.meta.changes) throw new HttpError(409, "アップロードの状態が変わりました。");
+}
+
+async function completePackedMultipart(id, parts, request, env, session) {
+  const file = await env.DB.prepare("SELECT * FROM cloud_files WHERE id = ? AND status IN ('uploading', 'ready') AND deleted_at IS NULL").bind(id).first();
+  if (!file) throw new HttpError(404, "アップロードを確認できません。");
+  const frames = packedMultipartFrames(file);
+  await requirePackedMultipartOperation(file, request, session, frames);
+  requireUploadOwnership(session, file);
+  await requireFolderAccess(env, file.folder_id, session);
+  if (parts.length !== Math.ceil(file.chunk_count / frames) || parts.some((part, index) => part.partNumber !== index + 1 || !part.etag)) {
+    throw new HttpError(400, "アップロード情報が不正です。");
+  }
+  const expected = Number(file.encrypted_size_bytes);
+  if (file.status === "ready") return json({ ok: true, id, verified: true, storedBytes: expected });
+  await touchPackedMultipart(file, env);
+  const start = Date.now();
+  const upload = env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id);
+  let stored;
+  try { stored = await upload.complete(parts); } catch (error) {
+    // R2 may have committed before the response or the D1 write was lost.
+    stored = await env.FILES.head(file.object_key);
+    if (!stored) throw error;
+  }
+  const verified = Date.now();
+  if (stored?.size !== expected) throw new HttpError(502, "保存サイズを照合できませんでした。");
+  const current = await readSession(request, env);
+  assertSessionContext(request, current);
+  if (!current || current.sessionId !== session.sessionId) throw new HttpError(401, "ログインし直してください。");
+  requireUpload(current);
+  await requireFolderAccess(env, file.folder_id, current);
+  const [result] = await env.DB.batch([
+    env.DB.prepare("UPDATE cloud_files SET status = 'ready', multipart_upload_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND object_key = ? AND status = 'uploading' AND deleted_at IS NULL").bind(id, file.object_key),
+    env.DB.prepare("INSERT INTO cloud_audit_logs (event_type, actor_role, target_type, target_id, details_json) SELECT 'upload_completed', ?, 'file', ?, ? WHERE changes() = 1").bind(session.role, id, JSON.stringify({ encrypted: true, sizeBytes: file.size_bytes }))
+  ]);
+  if (!result.meta.changes) {
+    const committed = await env.DB.prepare("SELECT 1 AS ok FROM cloud_files WHERE id = ? AND object_key = ? AND status = 'ready' AND deleted_at IS NULL").bind(id, file.object_key).first();
+    if (!committed) throw new HttpError(409, "アップロードの状態が変わりました。");
+  }
+  return json({ ok: true, id, verified: true, storedBytes: expected }, 200, {
+    "Server-Timing": "r2;dur=" + (verified - start) + ", commit;dur=" + (Date.now() - verified)
+  });
+}
+
+async function discardPackedMultipart(file, env) {
+  try { await env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id).abort(); } catch (error) {
+    if (!/\(10024\)$/.test(String(error?.message))) throw error;
+  }
+  // Only a claimed, unpublished row owns this unique object key.
+  await env.FILES.delete(file.object_key);
+  await env.DB.prepare("DELETE FROM cloud_files WHERE id = ? AND object_key = ? AND status = 'failed' AND deleted_at IS NULL").bind(file.id, file.object_key).run();
+}
+
+async function cancelUpload(id, env, session, request = null) {
   requireUpload(session);
   const file = await requireUploadingFile(env, id);
   if(file.created_by.startsWith('windows:'))throw new HttpError(409,"Windowsのアップロードは同期アプリから中止してください。");
   requireUploadOwnership(session, file);
   await requireFolderAccess(env, file.folder_id, session);
+  const frames = packedMultipartFrames(file);
+  if (frames) {
+    await requirePackedMultipartOperation(file, request, session, frames);
+    const claimed = await env.DB.prepare("UPDATE cloud_files SET status = 'failed' WHERE id = ? AND object_key = ? AND status = 'uploading' AND deleted_at IS NULL").bind(file.id, file.object_key).run();
+    if (!claimed.meta.changes) throw new HttpError(409, "アップロードの状態が変わりました。");
+    await discardPackedMultipart(file, env);
+    return json({ ok: true });
+  }
   await env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id).abort();
   await env.DB.prepare("DELETE FROM cloud_files WHERE id = ? AND status = 'uploading'").bind(id).run();
   return json({ ok: true });
@@ -3131,7 +3243,13 @@ async function abortStaleUploads(env) {
     try { await env.FILES.delete(file.object_key); } catch { continue; }
     await env.DB.prepare("DELETE FROM cloud_files WHERE id = ? AND status = 'failed' AND deleted_at IS NULL").bind(file.id).run();
   }
-  const stale = await env.DB.prepare("SELECT id, object_key, multipart_upload_id FROM cloud_files WHERE status = 'uploading' AND multipart_upload_id IS NOT NULL AND created_by NOT LIKE 'windows:%' AND created_at < datetime('now', '-1 day') LIMIT 100").all();
+  const expiredPacked = await env.DB.prepare("SELECT id, object_key, multipart_upload_id FROM cloud_files WHERE object_key GLOB 'originals/multipart-web-*' AND status IN ('uploading', 'failed') AND deleted_at IS NULL AND updated_at < datetime('now', '-1 day') LIMIT 100").all();
+  for (const file of expiredPacked.results || []) {
+    const claimed = await env.DB.prepare("UPDATE cloud_files SET status = 'failed' WHERE id = ? AND object_key = ? AND status IN ('uploading', 'failed') AND deleted_at IS NULL AND updated_at < datetime('now', '-1 day')").bind(file.id, file.object_key).run();
+    if (!claimed.meta.changes) continue;
+    await discardPackedMultipart(file, env).catch(() => {});
+  }
+  const stale = await env.DB.prepare("SELECT id, object_key, multipart_upload_id FROM cloud_files WHERE status = 'uploading' AND multipart_upload_id IS NOT NULL AND created_by NOT LIKE 'windows:%' AND object_key NOT GLOB 'originals/multipart-web-*' AND created_at < datetime('now', '-1 day') LIMIT 100").all();
   for (const file of stale.results || []) {
     try { await env.FILES.resumeMultipartUpload(file.object_key, file.multipart_upload_id).abort(); } catch {}
     await env.DB.prepare("DELETE FROM cloud_files WHERE id = ? AND status = 'uploading' AND deleted_at IS NULL").bind(file.id).run();

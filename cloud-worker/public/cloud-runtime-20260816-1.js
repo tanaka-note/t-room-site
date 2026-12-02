@@ -2,7 +2,7 @@ const API = "/cloud/api";
 const WEB_SINGLE_UPLOAD_MAX_BYTES = 32 * 1024 * 1024;
 const WEB_SINGLE_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const WEB_MOVE_BATCH_SIZE = 20;
-const APP_BUILD_ID = "cloud-f237f4a7a153";
+const APP_BUILD_ID = "cloud-1eb592566761";
 const DOUBLE_TAP_SEEK_SECONDS = 10;
 const DOUBLE_TAP_SEEK_CONTROLS_HOLD_MS = 900;
 const FLOATING_TOOLBAR_DIRECTION_THRESHOLD = 12;
@@ -6819,6 +6819,7 @@ async function uploadFiles(files, destinations = null, options = {}) {
     const connectionLimit = getUploadConnectionLimit();
     const fileLimit = Math.min(getUploadFileLimit(), total);
     const partLimiter = createUploadLimiter(connectionLimit);
+    if (state.session?.webTransferV2) partLimiter.multipart = createPackedUploadProfile(connectionLimit);
     tracker = createUploadTracker(files, totalBytes);
     view.preparedFiles(total, totalBytes);
     showUploadPlanSummary(options.newFolderCount, total, options.reusedFolderCount, duplicateSkipped.length, skippedFiles.length);
@@ -6975,6 +6976,8 @@ async function uploadOne(file, index, total, destinationFolderId, destinationFol
   const session = state.session;
   let init = null;
   let uploadCompleted = false;
+  let packedCommitStarted = false;
+  let packedHeaders = null;
   try {
     let confirmation = canUploadSingleWebObject(file, session)
       ? await uploadSingleWebObject(file, encrypted, folderId, fastDisplay, signal, partLimiter, tracker)
@@ -6986,43 +6989,60 @@ async function uploadOne(file, index, total, destinationFolderId, destinationFol
         durationPromise = thumbnailPromise.then(() => thumbnailDuration);
       }
       tracker.phase(file, "Cloudflareへ送信準備中…");
+      const profile = session?.webTransferV2 ? partLimiter.multipart : null;
+      const packedMultipart = profile ? {
+        operation: crypto.randomUUID(),
+        frames: TCloudTransfer.multipartFrames(encrypted.payload, profile.targetBytes, connectionLimitForFile(partLimiter.limit, total))
+      } : undefined;
       init = await api("/uploads", {
         method: "POST",
-        body: JSON.stringify({ ...encrypted.payload, folderId, fastDisplay }),
+        body: JSON.stringify({ ...encrypted.payload, folderId, fastDisplay, packedMultipart }),
         signal
       });
-      const chunkCount = Math.ceil(file.size / init.chunkSize);
-      const parts = new Array(chunkCount);
-      let nextPartNumber = 1;
-      const uploadWorker = async () => {
-        while (true) {
-          throwIfUploadCancelled(signal);
-          const partNumber = nextPartNumber++;
-          if (partNumber > chunkCount) return;
-          const offset = (partNumber - 1) * init.chunkSize;
-          const end = Math.min(offset + init.chunkSize, file.size);
-          parts[partNumber - 1] = await partLimiter(async () => {
-            throwIfUploadCancelled(signal);
-            const chunk = new Uint8Array(await file.slice(offset, end).arrayBuffer());
-            const encryptedChunk = await TRoomCrypto.encryptFileChunk(encrypted.fileKey, chunk, partNumber - 1);
-            chunk.fill(0);
-            throwIfUploadCancelled(signal);
-            const plainBytes = end - offset;
-            return uploadPartWithRetry(`/uploads/${init.id}/parts/${partNumber}`, encryptedChunk, signal, {
-              onProgress: (loaded, transmittedTotal, attempt) => {
-                const ratio = transmittedTotal > 0 ? Math.min(1, loaded / transmittedTotal) : 0;
-                tracker.partProgress(file, partNumber, attempt, Math.round(plainBytes * ratio), plainBytes);
-              },
-              onRetry: (nextAttempt, maxAttempts) => tracker.retry(file, partNumber, nextAttempt, maxAttempts)
-            });
-          });
-          tracker.partProgress(file, partNumber, 0, end - offset, end - offset, true);
+      if (init.multipartFrames) {
+        packedHeaders = { "X-TCloud-Multipart": packedMultipart?.operation };
+        if (init.multipartFrames !== packedMultipart?.frames || init.chunkSize !== encrypted.payload.chunkSizeBytes) {
+          throw new Error("アップロードの分割設定が一致しません。");
         }
-      };
-      await Promise.all(Array.from({ length: Math.min(connectionLimitForFile(partLimiter.limit, total), chunkCount) }, uploadWorker));
-      throwIfUploadCancelled(signal);
-      tracker.phase(file, "Cloudflareで保存を確定中…");
-      confirmation = await api(`/uploads/${init.id}/complete`, { method: "POST", body: JSON.stringify({ parts }), signal });
+        const parts = await uploadPackedMultipart(file, encrypted, init, signal, partLimiter, total, tracker, packedHeaders);
+        throwIfUploadCancelled(signal);
+        tracker.phase(file, "Cloudflareで保存を確定中…");
+        packedCommitStarted = true;
+        confirmation = await confirmPackedMultipart(init.id, parts, encrypted.payload, packedHeaders, signal);
+      } else {
+        const chunkCount = Math.ceil(file.size / init.chunkSize);
+        const parts = new Array(chunkCount);
+        let nextPartNumber = 1;
+        const uploadWorker = async () => {
+          while (true) {
+            throwIfUploadCancelled(signal);
+            const partNumber = nextPartNumber++;
+            if (partNumber > chunkCount) return;
+            const offset = (partNumber - 1) * init.chunkSize;
+            const end = Math.min(offset + init.chunkSize, file.size);
+            parts[partNumber - 1] = await partLimiter(async () => {
+              throwIfUploadCancelled(signal);
+              const chunk = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+              const encryptedChunk = await TRoomCrypto.encryptFileChunk(encrypted.fileKey, chunk, partNumber - 1);
+              chunk.fill(0);
+              throwIfUploadCancelled(signal);
+              const plainBytes = end - offset;
+              return uploadPartWithRetry(`/uploads/${init.id}/parts/${partNumber}`, encryptedChunk, signal, {
+                onProgress: (loaded, transmittedTotal, attempt) => {
+                  const ratio = transmittedTotal > 0 ? Math.min(1, loaded / transmittedTotal) : 0;
+                  tracker.partProgress(file, partNumber, attempt, Math.round(plainBytes * ratio), plainBytes);
+                },
+                onRetry: (nextAttempt, maxAttempts) => tracker.retry(file, partNumber, nextAttempt, maxAttempts)
+              });
+            });
+            tracker.partProgress(file, partNumber, 0, end - offset, end - offset, true);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(connectionLimitForFile(partLimiter.limit, total), chunkCount) }, uploadWorker));
+        throwIfUploadCancelled(signal);
+        tracker.phase(file, "Cloudflareで保存を確定中…");
+        confirmation = await api(`/uploads/${init.id}/complete`, { method: "POST", body: JSON.stringify({ parts }), signal });
+      }
     }
     if (!confirmation?.verified) throw new Error("Cloudflare上の保存確認を完了できませんでした。");
     uploadCompleted = true;
@@ -7040,11 +7060,106 @@ async function uploadOne(file, index, total, destinationFolderId, destinationFol
     return {thumbnailPending:mediaKind === "video" && !thumbnailSaved};
   } catch (error) {
     if (error.name === "AbortError" && uploadCompleted) return;
-    if (init?.id && !uploadCompleted) {
-      try { await api(`/uploads/${init.id}`, { method: "DELETE", body: "{}" }); } catch {}
+    if (init?.id && !uploadCompleted && !packedCommitStarted) {
+      try { await api(`/uploads/${init.id}`, { method: "DELETE", body: "{}", headers: packedHeaders || undefined }); } catch {}
     }
     throw error;
   }
+}
+
+function createPackedUploadProfile(connectionLimit) {
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const restricted = connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType);
+  const mobile = getUploadFileLimit() === 1;
+  const targetMiB = restricted ? 8 : mobile ? (Number(navigator.deviceMemory) >= 4 && connectionLimit >= 3 ? 32 : 16) : (connectionLimit >= 4 ? 64 : 32);
+  return { targetBytes: targetMiB * 1024 * 1024, buffers: createUploadLimiter(connectionLimit + 1) };
+}
+
+async function uploadPackedMultipart(file, encrypted, init, signal, partLimiter, total, tracker, headers) {
+  const { chunkSizeBytes, chunkCount } = encrypted.payload;
+  const framesPerPart = init.multipartFrames;
+  const parts = new Array(Math.ceil(chunkCount / framesPerPart));
+  const perFileLimit = connectionLimitForFile(partLimiter.limit, total);
+  const fileRequests = createUploadLimiter(perFileLimit);
+  const fail = new AbortController();
+  const transferSignal = AbortSignal.any([signal, fail.signal]);
+  let nextPart = 0, failure;
+  async function sendPart(index) {
+    throwIfUploadCancelled(transferSignal);
+    const firstFrame = index * framesPerPart;
+    const lastFrame = Math.min(firstFrame + framesPerPart, chunkCount);
+    const chunks = [];
+    for (let frame = firstFrame; frame < lastFrame; frame++) {
+      throwIfUploadCancelled(transferSignal);
+      const offset = frame * chunkSizeBytes;
+      const plain = new Uint8Array(await file.slice(offset, offset + chunkSizeBytes).arrayBuffer());
+      try { chunks.push(await TRoomCrypto.encryptFileChunk(encrypted.fileKey, plain, frame)); }
+      finally { plain.fill(0); }
+    }
+    const body = new Blob(chunks, { type: "application/octet-stream" });
+    chunks.length = 0;
+    const plainBytes = Math.min(lastFrame * chunkSizeBytes, file.size) - firstFrame * chunkSizeBytes;
+    const partNumber = index + 1;
+    parts[index] = await fileRequests(() => partLimiter(() => {
+      throwIfUploadCancelled(transferSignal);
+      return uploadPartWithRetry(`/uploads/${init.id}/parts/${partNumber}`, body, transferSignal, {
+        headers,
+        attempts: 7,
+        onProgress: (loaded, bytes, attempt) => {
+          const ratio = Math.min(1, loaded / (bytes || body.size));
+          tracker.partProgress(file, partNumber, attempt, Math.round(plainBytes * ratio), plainBytes);
+        },
+        onRetry: (attempt, maxAttempts) => tracker.retry(file, partNumber, attempt, maxAttempts)
+      });
+    }));
+    tracker.partProgress(file, partNumber, 0, plainBytes, plainBytes, true);
+  }
+  const worker = async () => {
+    try {
+      while (nextPart < parts.length) {
+        throwIfUploadCancelled(transferSignal);
+        const index = nextPart++;
+        await partLimiter.multipart.buffers(() => sendPart(index));
+      }
+    } catch (error) {
+      failure ||= error;
+      fail.abort();
+    }
+  };
+  // One additional encrypted part can be prepared while sockets are occupied.
+  await Promise.all(Array.from({ length: Math.min(perFileLimit + 1, parts.length) }, worker));
+  if (failure) throw failure;
+  return parts;
+}
+
+async function confirmPackedMultipart(id, parts, payload, headers, signal) {
+  const path = `/uploads/${id}/complete`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    throwIfUploadCancelled(signal);
+    try {
+      const result = await api(path, { method: "POST", body: JSON.stringify({ parts }), headers,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]) });
+      if (result?.verified && result.storedBytes === payload.encryptedSizeBytes) return result;
+    } catch (error) {
+      throwIfUploadCancelled(signal);
+      if (error.status === 404) {
+        // During a full version rollback, the old Worker can already have
+        // completed the upload without supporting the idempotent reply.
+        const data = await api(`/files/${id}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) }).catch(() => null);
+        const record = data?.file;
+        if (record?.encryptedSizeBytes === payload.encryptedSizeBytes && record.metadataIv === payload.metadataIv
+          && record.encryptedMetadata === payload.encryptedMetadata) return { verified: true, id, storedBytes: record.encryptedSizeBytes };
+      }
+      if (error.status && ![404, 408, 429].includes(error.status) && error.status < 500) {
+        error.transferDoNotRetry = true;
+        throw error;
+      }
+    }
+    if (attempt < 2) await uploadRetryDelay((attempt + 1) * 500, signal);
+  }
+  const unknown = new Error("保存結果を確認できませんでした。再送信する前に保存先の一覧を確認してください。");
+  unknown.transferDoNotRetry = true;
+  throw unknown;
 }
 
 async function saveUploadMediaDetails(id, file, mediaKind, containerType, encrypted, fastDisplay, durationPromise, thumbnailPromise, signal, onThumbnail) {
@@ -7204,15 +7319,16 @@ function createUploadTracker(files, totalBytes) {
 
 async function uploadPartWithRetry(path, body, signal, callbacks = {}) {
   const maxAttempts = 4;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  const attempts = callbacks.attempts || maxAttempts;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      return await uploadPartRequest(path, body, signal, (loaded, total) => callbacks.onProgress?.(loaded, total, attempt));
+      return await uploadPartRequest(path, body, signal, (loaded, total) => callbacks.onProgress?.(loaded, total, attempt), callbacks.headers);
     } catch (error) {
       if (signal?.aborted || error.name === "AbortError") throw error;
       const retryable = !error.status || error.status === 408 || error.status === 429 || error.status >= 500;
-      if (!retryable || attempt === maxAttempts) throw error;
-      callbacks.onRetry?.(attempt + 1, maxAttempts);
-      await uploadRetryDelay(400 * (2 ** (attempt - 1)) + Math.random() * 250, signal);
+      if (!retryable || attempt === attempts) throw error;
+      callbacks.onRetry?.(attempt + 1, attempts);
+      await uploadRetryDelay(Math.min(12000, 400 * (2 ** (attempt - 1))) + Math.random() * 250, signal);
     }
   }
 }
@@ -7235,7 +7351,7 @@ function uploadPartRequest(path, body, signal, onProgress, headers = null) {
     request.setRequestHeader("Content-Type", "application/octet-stream");
     if (headers) {
       for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
-      request.timeout = WEB_SINGLE_UPLOAD_TIMEOUT_MS;
+      if (headers["X-TCloud-Upload"]) request.timeout = WEB_SINGLE_UPLOAD_TIMEOUT_MS;
     }
     request.upload.onprogress = (event) => onProgress?.(Number(event.loaded || 0), Number(event.total || body.byteLength || body.size || 0));
     request.onload = () => {
