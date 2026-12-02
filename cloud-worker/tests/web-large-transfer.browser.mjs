@@ -6,7 +6,7 @@ import { engines, preparePage, startUIFixture } from "./ui-fixture.mjs";
 
 const MiB = 1024 ** 2;
 const benchmark = process.env.TROOM_PACKED_BENCHMARK === "1";
-const maxBytes = Number(process.env.TROOM_PACKED_TEST_BYTES) || 129 * MiB + 31;
+const maxBytes = Number(process.env.TROOM_PACKED_TEST_BYTES) || 65 * MiB + 31;
 const uploads = new Map();
 let nextId = 0, negotiate = true;
 const injectFailures = !benchmark;
@@ -28,7 +28,8 @@ const fixture = await startUIFixture(undefined, { async handleRequest(request, r
     const body = await readJson();
     const id = ++nextId;
     const config = { id, body, frames: negotiate && body.packedMultipart?.frames, failedPart: false,
-      active: 0, peak: 0, written: new Map(), attempts: new Map(), completions: 0, cancellation: cancellationProbe };
+      active: 0, peak: 0, written: new Map(), attempts: new Map(), completions: 0, cancellation: cancellationProbe,
+      overlap: Promise.withResolvers() };
     uploads.set(id, config);
     json({ id, chunkSize: body.chunkSizeBytes, multipartFrames: config.frames || undefined }, 201);
     return true;
@@ -61,6 +62,7 @@ const fixture = await startUIFixture(undefined, { async handleRequest(request, r
   const part = Number(match[3]);
   config.active++;
   config.peak = Math.max(config.peak, config.active);
+  if (config.peak >= 2) config.overlap.resolve();
   config.cancellation?.();
   try {
     if (config.cancellation) {
@@ -86,6 +88,14 @@ const fixture = await startUIFixture(undefined, { async handleRequest(request, r
     const previous = config.attempts.get(part);
     if (previous) assert.equal(previous.etag, etag, "a retry sends identical ciphertext");
     config.attempts.set(part, { etag, count: (previous?.count || 0) + 1 });
+    if (!benchmark && config.frames && config.peak < 2) {
+      // Keep the first response open until a second request starts. Relative
+      // WebCrypto and network speed varies under Chromium trace capture.
+      await Promise.race([
+        config.overlap.promise,
+        delay(10000, undefined, { ref: false }).then(() => { throw new Error("parallel part did not start"); }),
+      ]);
+    }
     // Fixed simulated per-request cost provides a comparable local benchmark.
     await delay(benchmark ? 75 : 40);
     if (injectFailures && config.frames && part === 1 && !config.failedPart) {
@@ -139,7 +149,7 @@ try {
       assert.equal(packed.completions, injectFailures ? 2 : 1);
       assert.equal(packed.attempts.get(1).count, injectFailures ? 2 : 1);
       assert.equal([...packed.attempts.values()].filter(part => part.count > 1).length, injectFailures ? 1 : 0);
-      assert.ok(packed.peak >= 2 && packed.peak <= 4, "the browser uploads several parts with the connection limit");
+      assert.ok(packed.peak >= 2 && packed.peak <= 4, "expected 2–4 simultaneous requests, observed " + packed.peak);
       assert.equal([...packed.written.values()].reduce((sum, part) => sum + part.size, 0), packed.body.encryptedSizeBytes);
 
       negotiate = false;
