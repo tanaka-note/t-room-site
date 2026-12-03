@@ -26,13 +26,20 @@ async function call(path,method='GET',data,headers={}) {
     headers:{'Content-Type':'application/json',...headers},body:data===undefined?undefined:JSON.stringify(data)}),env,{waitUntil(){}});
   return {status:response.status,body:await response.json(),cookie:response.headers.get('Set-Cookie')};
 }
-async function register(activate=true) {
-  const session=await handoff('folder-member');
-  const headers={Cookie:session.cookie,'X-TCloud-Session':session.body.sessionCacheId};
+async function register(activate=true, mirror=false) {
+  const session=mirror?null:await handoff('folder-member');
+  const headers=session?{Cookie:session.cookie,'X-TCloud-Session':session.body.sessionCacheId}:{};
+  const enrollment=mirror?'/mirror/enroll/challenge':'/enroll/challenge';
   const key=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
   const exported=await crypto.subtle.exportKey('jwk',key.publicKey);
   const publicKeyJwk={kty:exported.kty,crv:exported.crv,x:exported.x,y:exported.y};
-  const challenge=await call('/enroll/challenge','POST',{publicKeyJwk},headers);
+  const challenge=await call(enrollment,'POST',{publicKeyJwk,...(mirror?{handoffToken:'m'.repeat(43)}:{})},headers);
+  if(mirror) {
+    assert.equal(challenge.cookie,null,'bootstrap does not issue a Cloud Web session');
+    assert.equal(challenge.body.role,'member');
+    assert.equal(challenge.body.credentialId,'credential');
+    assert.equal((await call(enrollment,'POST',{publicKeyJwk,handoffToken:'m'.repeat(43)},headers)).status,401);
+  }
   assert.equal(challenge.status,200,JSON.stringify(challenge.body));
   const sign=async value=>({deviceId:value.deviceId,challengeId:value.challengeId,nonce:value.nonce,
     signature:Buffer.from(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key.privateKey,deviceChallengeMessage(value))).toString('base64url')});
@@ -40,6 +47,7 @@ async function register(activate=true) {
   if(!activate)return {session,headers,key,sign,initialProof,challenge:challenge.body};
   const complete=await call('/enroll/complete','POST',initialProof,headers);
   assert.equal(complete.status,200,JSON.stringify(complete.body));
+  if(mirror) assert.equal(complete.cookie,null);
   return {session,headers,key,sign,initialProof,challenge:challenge.body,authorization:{Authorization:'Bearer '+complete.body.accessToken},token:complete.body};
 }
 test('initial passkey enrollment issues a separate, non-cookie, limited Windows authorization',async()=>{
@@ -60,6 +68,40 @@ test('initial passkey enrollment issues a separate, non-cookie, limited Windows 
   assert.notEqual(raw.token_hash,device.token.accessToken); assert.match(raw.token_hash,/^[a-f0-9]{64}$/);
   assert.equal((await call('/enroll/challenge','POST',{publicKeyJwk:{kty:'EC',crv:'P-256',x:'x',y:'y',d:'private'}},device.headers)).status,400);
   assert.equal((await call('/challenge','POST',{deviceId:device.token.deviceId},{Origin:'https://attacker.test'})).status,403);
+});
+test('HDD mirror grants only catalog and original reads throughout the device lifetime',async()=>{
+  const redeem=env.SECURITY.redeemHandoff;
+  let consumed=false;
+  env.SECURITY.redeemHandoff=async(token,service)=>{
+    if(consumed||token!=='m'.repeat(43)||service!=='cloud')return null;
+    consumed=true;
+    return {identityId:'primary-admin',credentialId:'credential',serviceLinkId:'primary-admin-folder-member',
+      serviceAccountId:'folder-member',cloudRootFolderId:7,sessionEpoch:1};
+  };
+  let device;
+  try { device=await register(true,true); }
+  finally { env.SECURITY.redeemHandoff=redeem; }
+  assert.equal(device.session,null,'read-only device uses no Cloud Web session');
+  const assertReadOnly=async authorization=>{
+    const keys=await call('/keys','GET',undefined,authorization);
+    assert.equal(keys.status,200);
+    assert.equal(keys.body.accessMode,'mirror-read-only');
+    assert.equal((await call('/catalog/start','GET',undefined,authorization)).status,200);
+    for(const [method,path] of [
+      ['GET','/data/items'],['POST','/data/windows-updates'],['POST','/data/windows-folders'],
+      ['PUT','/data/uploads/1/parts/1'],['PATCH','/data/files/1'],['PATCH','/data/folders/8'],
+      ['DELETE','/data/files/1'],['POST','/catalog/changes'],['POST','/content/1']
+    ]) assert.equal((await call(path,method,undefined,authorization)).status,403,path);
+    assert.equal((await api(null,'/items','GET',undefined,authorization)).status,401);
+  };
+  await assertReadOnly(device.authorization);
+  const challenge=await call('/challenge','POST',{deviceId:device.token.deviceId},device.authorization);
+  const token=await call('/token','POST',await device.sign(challenge.body));
+  assert.equal(token.status,200);
+  const authorization={Authorization:'Bearer '+token.body.accessToken};
+  await assertReadOnly(authorization);
+  assert.equal((await call('/revoke','POST',{},authorization)).status,200);
+  assert.equal((await call('/keys','GET',undefined,authorization)).status,401);
 });
 test('Web logout and a year without a Web session do not require another passkey for Windows renewal',async()=>{
   const device=await register();

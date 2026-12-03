@@ -23,7 +23,8 @@ public static class LocalPaths
             throw new ArgumentException("保存先の相対パスが不正です。", nameof(relative));
         var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var path = Path.GetFullPath(Path.Combine(fullRoot, relative));
-        if (!path.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        var rootPrefix = Path.EndsInDirectorySeparator(fullRoot) ? fullRoot : fullRoot + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("保存先の範囲外には操作できません。", nameof(relative));
         var current = fullRoot;
         if ((checkedDirectories is null || checkedDirectories.Add(fullRoot)) && new DirectoryInfo(fullRoot).LinkTarget is not null)

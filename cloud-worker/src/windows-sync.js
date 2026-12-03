@@ -72,6 +72,8 @@ async function currentAuthority(env, binding, deps) {
 async function checkDevice(env, row, deps) {
   if (!row || row.status === 'revoked') throw new DeviceError(401, 'device_revoked');
   const binding = JSON.parse(row.binding_json);
+  if (Object.hasOwn(binding, 'accessMode') && binding.accessMode !== 'mirror-read-only')
+    throw new DeviceError(403, 'operation_not_allowed');
   const authority = await currentAuthority(env, binding, deps);
   if (!authority || authority.authorityVersion !== binding.authorityVersion || authority.keyFingerprint !== binding.keyFingerprint) {
     await env.DB.prepare("UPDATE cloud_windows_devices SET status='revoked',revoked_at=? WHERE id=? AND status!='revoked'")
@@ -88,7 +90,7 @@ async function webSession(request, deps) {
   if (!Number.isFinite(started) || started > now() + 30 || started < now() - 300) throw new DeviceError(401, 'fresh_initial_auth_required');
   return session;
 }
-async function issueChallenge(env, row, purpose) {
+async function issueChallenge(env, row, purpose, extra = {}) {
   const value = { deviceId: row.id, challengeId: crypto.randomUUID().replace(/-/g,''), nonce: token(),
     scopeHash: row.scope_hash, expiresAt: now() + 120 };
   const created = await env.DB.prepare(`INSERT INTO cloud_windows_challenges(id,device_id,purpose,nonce_hash,expires_at)
@@ -96,7 +98,7 @@ async function issueChallenge(env, row, purpose) {
     WHERE device_id=? AND consumed_at IS NULL AND expires_at>?)<8`)
     .bind(value.challengeId, row.id, purpose, await digest(value.nonce), value.expiresAt, row.id, now()).run();
   if (created.meta?.changes !== 1) throw new DeviceError(429, 'challenge_limit');
-  return json(value);
+  return json({ ...value, ...extra });
 }
 async function proof(request, env, deps, purpose) {
   const input = await body(request);
@@ -105,7 +107,8 @@ async function proof(request, env, deps, purpose) {
   if (!row || row.status === 'revoked' || purpose === 'enroll' && row.status !== 'pending') throw new DeviceError(401, 'device_revoked');
   const activating=row.status==='pending';
   if(activating&&row.enrollment_expires_at<=now())throw new DeviceError(401,'initial_auth_incomplete');
-  if (purpose === 'enroll') {
+  const binding = JSON.parse(row.binding_json);
+  if (purpose === 'enroll' && binding.accessMode !== 'mirror-read-only') {
     const session = await webSession(request, deps);
     if (await digest(session.sessionId) !== row.enrollment_session_hash || row.enrollment_expires_at <= now()) throw new DeviceError(401, 'initial_auth_required');
   }
@@ -165,13 +168,25 @@ export async function handleWindowsSync(request, env, url, path, deps) {
     if (String(env.WINDOWS_SYNC_ENABLED || 'false') !== 'true') throw new DeviceError(503, 'windows_sync_unavailable');
     if (url.origin !== ORIGIN || request.headers.has('Origin') && request.headers.get('Origin') !== ORIGIN) throw new DeviceError(403, 'invalid_origin');
     const route = path.slice('/api/windows-sync'.length);
-    if (route === '/enroll/challenge' && request.method === 'POST') {
-      const session = await webSession(request, deps); const input = await body(request);
+    if (['/enroll/challenge', '/mirror/enroll/challenge'].includes(route) && request.method === 'POST') {
+      const mirror = route === '/mirror/enroll/challenge';
+      const input = await body(request);
       const publicKey = await devicePublicKey(input.publicKeyJwk);
-      const binding = { identityId: session.identityId, credentialId: session.credentialId,
-        serviceLinkId: session.serviceLinkId, serviceAccountId: session.serviceAccountId,
-        rootFolderId: session.rootFolderId, sessionEpoch: session.passkeySessionEpoch,
-        sessionVersion: String(session.version), role: session.role, ...(session.folderScopes ? { folderScopes: session.folderScopes } : {}) };
+      let binding, enrollmentSessionHash;
+      if (mirror) {
+        const handoffToken = input.handoffToken;
+        if (typeof handoffToken !== 'string' || !/^[A-Za-z0-9_-]{32,256}$/.test(handoffToken))
+          throw new DeviceError(401, 'initial_auth_required');
+        binding = { ...await deps.redeemMirrorHandoff(handoffToken), accessMode: 'mirror-read-only' };
+        enrollmentSessionHash = await digest(handoffToken);
+      } else {
+        const session = await webSession(request, deps);
+        binding = { identityId: session.identityId, credentialId: session.credentialId,
+          serviceLinkId: session.serviceLinkId, serviceAccountId: session.serviceAccountId,
+          rootFolderId: session.rootFolderId, sessionEpoch: session.passkeySessionEpoch,
+          sessionVersion: String(session.version), role: session.role, ...(session.folderScopes ? { folderScopes: session.folderScopes } : {}) };
+        enrollmentSessionHash = await digest(session.sessionId);
+      }
       const authority = await currentAuthority(env, binding, deps);
       if (!authority) throw new DeviceError(401, 'initial_auth_required');
       binding.authorityVersion = authority.authorityVersion; binding.keyFingerprint = authority.keyFingerprint;
@@ -181,8 +196,9 @@ export async function handleWindowsSync(request, env, url, path, deps) {
       await env.DB.prepare(`INSERT INTO cloud_windows_devices
         (id,status,public_key_json,binding_json,scope_hash,enrollment_session_hash,enrollment_expires_at,created_at)
         VALUES(?,'pending',?,?,?,?,?,?)`).bind(deviceId, JSON.stringify(publicKey), JSON.stringify(binding), scopeHash,
-          await digest(session.sessionId), now()+300, now()).run();
-      return await issueChallenge(env, row, 'enroll');
+          enrollmentSessionHash, now()+300, now()).run();
+      return await issueChallenge(env, row, 'enroll', mirror ? { role: binding.role, credentialId: binding.credentialId,
+        ...(binding.role === 'admin' ? { publicKeyJwk: await deps.adminPublicKey() } : {}) } : {});
     }
     if (route === '/enroll/complete' && request.method === 'POST') return await proof(request, env, deps, 'enroll');
     if (route === '/challenge' && request.method === 'POST') {
@@ -201,11 +217,12 @@ export async function handleWindowsSync(request, env, url, path, deps) {
     if(route.startsWith('/catalog/')||route.startsWith('/content/'))
       return await handleWindowsCatalog(request,env,url,route,auth.binding);
     if (route === '/keys' && request.method === 'GET') return json({ scopeHash: auth.row.scope_hash,
-      folderKeys: auth.authority.folderKeys, rootFolderId: auth.binding.rootFolderId, folderScopes: auth.binding.folderScopes || null });
+      accessMode: auth.binding.accessMode || 'sync', folderKeys: auth.authority.folderKeys, rootFolderId: auth.binding.rootFolderId, folderScopes: auth.binding.folderScopes || null });
     if (route === '/revoke' && request.method === 'POST') {
       await env.DB.prepare("UPDATE cloud_windows_devices SET status='revoked',revoked_at=? WHERE id=?").bind(now(),auth.row.id).run();
       await deps.audit('windows_device_revoked', auth.binding, auth.row.id); return json({ revoked: true });
     }
+    if (auth.binding.accessMode === 'mirror-read-only') throw new DeviceError(403, 'operation_not_allowed');
     if (route.startsWith('/data/')) {
       const dataPath = '/api/' + route.slice('/data/'.length);
       if (!windowsDataRoute(dataPath, request.method)) throw new DeviceError(403, 'operation_not_allowed');

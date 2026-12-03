@@ -21,7 +21,7 @@ public static class WindowsDeviceEnrollment
     }
 
     public static async Task<WindowsDeviceRegistration> EnrollAsync(nint owner, bool administrator, string destination,
-        WindowsDeviceRegistrationFile file, IProgress<string>? progress=null, CancellationToken token=default,bool preferBestRole=false)
+        WindowsDeviceRegistrationFile file, IProgress<string>? progress=null, CancellationToken token=default,bool preferBestRole=false,bool mirrorReadOnly=false)
     {
         if(file.Exists)throw new InvalidOperationException("登録済みの端末情報を上書きしません。");
         var roots=new[]{Environment.GetEnvironmentVariable("OneDrive"),Environment.GetEnvironmentVariable("OneDriveConsumer"),
@@ -53,28 +53,48 @@ public static class WindowsDeviceEnrollment
             if(linkId is null)throw new CryptographicException("選択した利用区分への連携がありません。");
             step="利用権限の確認";
             var handoff=await Post(client,"/security/api/auth/handoff",new {service="cloud",linkId},token);
+            var handoffToken=handoff.GetProperty("handoffToken").GetString();
+            var role=administrator?"admin":"member";
+            var credential=verified.GetProperty("credentialId").GetString();
+            JsonElement challenge=default;
+            JsonElement? adminPublic=null;
             step="T-Cloudへの接続";
-            var session=await Post(client,"/cloud/api/passkey/handoff",new {handoffToken=handoff.GetProperty("handoffToken").GetString()},token);
-            if(!session.GetProperty("authenticated").GetBoolean() || session.GetProperty("authMethod").GetString()!="passkey"
-                || session.GetProperty("role").GetString()!=(administrator?"admin":"member")
-                || session.GetProperty("credentialId").GetString()!=verified.GetProperty("credentialId").GetString())
-                throw new CryptographicException("T-Cloudの認証結果が一致しません。");
-            var sessionId=session.GetProperty("sessionCacheId").GetString();
-            if(string.IsNullOrWhiteSpace(sessionId))throw new CryptographicException("T-Cloudの認証情報がありません。");
-            client.DefaultRequestHeaders.Add("X-TCloud-Session",sessionId);
-            step="管理者公開鍵の取得";
-            JsonElement? adminPublic=administrator ? await PasskeyEnvelope.LoadAdministratorPublicKeyAsync(client,token) : null;
+            if (mirrorReadOnly)
+            {
+                WindowsDeviceKey.Create(signingKey);signingCreated=true;
+                challenge=await WindowsDeviceClient.PostJsonAsync(client,"mirror/enroll/challenge",
+                    new {handoffToken,publicKeyJwk=WindowsDeviceKey.PublicKey(signingKey)},token);
+                if(challenge.GetProperty("role").GetString()!=role||challenge.GetProperty("credentialId").GetString()!=credential)
+                    throw new CryptographicException("T-Cloudの認証結果が一致しません。");
+                if(administrator)adminPublic=challenge.GetProperty("publicKeyJwk");
+            }
+            else
+            {
+                var session=await Post(client,"/cloud/api/passkey/handoff",new {handoffToken},token);
+                if(!session.GetProperty("authenticated").GetBoolean()||session.GetProperty("authMethod").GetString()!="passkey"
+                    ||session.GetProperty("role").GetString()!=role||session.GetProperty("credentialId").GetString()!=credential)
+                    throw new CryptographicException("T-Cloudの認証結果が一致しません。");
+                var sessionId=session.GetProperty("sessionCacheId").GetString();
+                if(string.IsNullOrWhiteSpace(sessionId))throw new CryptographicException("T-Cloudの認証情報がありません。");
+                client.DefaultRequestHeaders.Add("X-TCloud-Session",sessionId);
+                step="管理者公開鍵の取得";
+                if(administrator)adminPublic=await PasskeyEnvelope.LoadAdministratorPublicKeyAsync(client,token);
+            }
             progress?.Report("このPCの保護領域に鍵を準備しています。");
             var envelope=handoff.GetProperty("tcloudKey").GetProperty(administrator?"admin_private_prf":"client_private_prf");
             PasskeyEnvelope.Import(dataKey,assertion.GetPrfOutput(),envelope,administrator,adminPublic);imported=true;
             assertion.Dispose();
-            WindowsDeviceKey.Create(signingKey);signingCreated=true;
-            step="端末登録の準備";
-            var challenge=await WindowsDeviceClient.PostJsonAsync(client,"enroll/challenge",new {publicKeyJwk=WindowsDeviceKey.PublicKey(signingKey)},token);
+            if(!mirrorReadOnly)
+            {
+                WindowsDeviceKey.Create(signingKey);signingCreated=true;
+                step="端末登録の準備";
+                challenge=await WindowsDeviceClient.PostJsonAsync(client,"enroll/challenge",
+                    new {publicKeyJwk=WindowsDeviceKey.PublicKey(signingKey)},token);
+            }
             var value=challenge.Deserialize<WindowsDeviceChallenge>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
                 ?? throw new CryptographicException("端末登録の確認情報が不正です。");
             var signature=WindowsDeviceKey.SignChallenge(signingKey,value,DateTimeOffset.UtcNow);
-            var registration=new WindowsDeviceRegistration(1,value.DeviceId,value.ScopeHash,signingKey,dataKey,Path.GetFullPath(destination),volume);
+            var registration=new WindowsDeviceRegistration(1,value.DeviceId,value.ScopeHash,signingKey,dataKey,Path.GetFullPath(destination),volume,MirrorReadOnly:mirrorReadOnly);
             // Save before activation: if its reply is lost, restart can prove the
             // same device and recover, without importing another decryption key.
             file.Save(registration);saved=true;
@@ -92,7 +112,7 @@ public static class WindowsDeviceEnrollment
             // These are initial Web sessions only. Ending them does not revoke
             // the separately registered Windows device or erase HDD originals.
             using var cleanup=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await EndSession(client,"/cloud/api/logout",cleanup.Token);
+            if(!mirrorReadOnly)await EndSession(client,"/cloud/api/logout",cleanup.Token);
             await EndSession(client,"/security/api/logout",cleanup.Token);
         }
     }

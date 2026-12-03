@@ -168,6 +168,14 @@ export default {
           requireSessionSecret(env.SESSION_SECRET, HttpError);
           return secureResponse(await handleWindowsSync(request, env, url, path, {
             readWebSession: value => readSession(value, env), assertWebContext: assertSessionContext,
+            redeemMirrorHandoff: async token => {
+              const { handoff, account, folderScopes } = await resolveCloudPasskeyHandoff(env, token);
+              return { identityId: handoff.identityId, credentialId: handoff.credentialId,
+                serviceLinkId: handoff.serviceLinkId, serviceAccountId: handoff.serviceAccountId,
+                rootFolderId: handoff.cloudRootFolderId == null ? null : Number(handoff.cloudRootFolderId),
+                sessionEpoch: handoff.sessionEpoch, sessionVersion: String(cloudSessionVersion(env)), role: account.role,
+                ...(folderScopes ? { folderScopes } : {}) };
+            },
             adminPublicKey: async () => {
               const row = await env.DB.prepare('SELECT public_key_jwk FROM cloud_crypto_config WHERE id=1').first();
               return row ? JSON.parse(row.public_key_jwk) : null;
@@ -427,10 +435,9 @@ async function login(request, env) {
   throw new HttpError(401, "T-Cloudはパスキーでログインしてください。");
 }
 
-async function completePasskeyHandoff(request, env, url, context) {
+async function resolveCloudPasskeyHandoff(env, token) {
   if (String(env.PASSKEY_ENABLED || "true") !== "true" || !env.SECURITY) throw new HttpError(503, "パスキー機能は一時停止中です。管理者による復旧後に再度お試しください。");
-  const body = await readJson(request, 4096);
-  const handoff = await env.SECURITY.redeemHandoff(String(body.handoffToken || ""), "cloud");
+  const handoff = await env.SECURITY.redeemHandoff(token, "cloud");
   if (!handoff) throw new HttpError(401, "パスキー認証の有効期限が切れています。もう一度お試しください。");
   let account;
   if (handoff.serviceAccountId === "admin" && handoff.cloudRootFolderId == null) {
@@ -443,6 +450,12 @@ async function completePasskeyHandoff(request, env, url, context) {
   const folderScopes = handoff.folderScopes == null ? null : normalizeMemberFolderScopes(handoff.folderScopes);
   if (handoff.folderScopes != null && (!folderScopes || account.role !== "member" || folderScopes[0].serviceLinkId !== handoff.serviceLinkId || folderScopes[0].rootFolderId !== Number(handoff.cloudRootFolderId))) throw new HttpError(403, "フォルダ連携を確認できません。");
   if (folderScopes) for (const scope of folderScopes) await requireFolder(env, scope.rootFolderId);
+  return { handoff, account, folderScopes };
+}
+
+async function completePasskeyHandoff(request, env, url, context) {
+  const body = await readJson(request, 4096);
+  const { handoff, account, folderScopes } = await resolveCloudPasskeyHandoff(env, String(body.handoffToken || ""));
   const policy = cloudSessionPolicy(env, "passkey", account.role);
   const session = {
     role: account.role,

@@ -80,8 +80,11 @@ if (args.Contains("--compatibility-probe"))
     return 0;
 }
 
+if (args.Contains("--mirror-probe")) { await WindowsMirrorTests.ReadOnlyRoundTrip(); Console.WriteLine("PASS read-only HDD mirror"); return 0; }
+
 var tests = new List<(string Name, Func<Task> Run)>
 {
+    ("read-only HDD mirror reuses originals and follows confirmed remote changes", WindowsMirrorTests.ReadOnlyRoundTrip),
     ("browser encryption interoperates in both directions", BrowserCrypto),
     ("file keys, metadata and folder names interoperate with the current Web vault", BrowserFilePackage),
     ("encrypted originals support pinned random reads and reuse verified chunks", EncryptedReadTests.PinnedReads),

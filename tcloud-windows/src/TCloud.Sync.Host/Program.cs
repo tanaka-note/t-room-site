@@ -8,6 +8,19 @@ internal static class Program
 {
     [STAThread] private static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--render-mirror")
+        {
+            ApplicationConfiguration.Initialize();
+            using var preview = new MirrorForm(Path.GetTempPath(), false, preview: true);
+            preview.Show();
+            Application.DoEvents();
+            preview.VerifyPreviewLayout();
+            using var bitmap = new Bitmap(preview.Width, preview.Height);
+            preview.DrawToBitmap(bitmap, new Rectangle(Point.Empty, preview.Size));
+            using var output = new FileStream(Path.GetFullPath(args[1]), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            bitmap.Save(output, System.Drawing.Imaging.ImageFormat.Png);
+            return 0;
+        }
         if(args.Length==2&&args[0] is "--render-login" or "--render-sync-status") {
             ApplicationConfiguration.Initialize();using var preview=new MainForm(false,preview:true);
             var dashboard=args[0]=="--render-sync-status"?preview.ShowDashboardForPreview():null;
@@ -27,6 +40,7 @@ internal static class Program
                 Console.WriteLine(JsonSerializer.Serialize(new{supported=true,volume.FileSystem,volume.DriveType,volume.AvailableBytes,destination=Path.GetFullPath(args[1]),binding.RelativeRoot}));return 0;
             }catch(Exception error)when(error is IOException or ArgumentException or System.ComponentModel.Win32Exception){Console.Error.WriteLine(error.Message);return 1;}
         }
+        if (args.Contains("--mirror")) return RunMirror(args.Contains("--background"));
         var sid=WindowsIdentity.GetCurrent().User!.Value;
         var exitEventName=@"Local\TCloud.Windows.Quit."+sid;
         if(args.SequenceEqual(new[]{"--quit"})) {
@@ -45,6 +59,38 @@ internal static class Program
             try{Application.Run(form);}finally{wait.Unregister(null);}return 0;
         }
         finally{mutex.ReleaseMutex();}
+    }
+
+    private static int RunMirror(bool background)
+    {
+        var parts = new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "TCloud Mirror" };
+        var installRoot = Path.Combine(parts);
+        var binary = Environment.ProcessPath!;
+        if (!binary.StartsWith(installRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return 1;
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        {
+            if (background) return 1;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "--mirror") { UseShellExecute = true, Verb = "runas" }); }
+            catch (System.ComponentModel.Win32Exception) { return 1; }
+            return 0;
+        }
+
+        var sid = identity.User!.Value;
+        using var single = new Mutex(false, @"Local\TCloud.Mirror." + sid);
+        bool acquired;
+        try { acquired = single.WaitOne(0); }
+        catch (AbandonedMutexException) { acquired = true; }
+        if (!acquired) return 0;
+        try
+        {
+            ApplicationConfiguration.Initialize();
+            using var form = new MirrorForm(Path.Combine(installRoot, "data", sid), background);
+            Application.Run(form);
+            return 0;
+        }
+        finally { single.ReleaseMutex(); }
     }
 
     private static void PopulateDashboardPreview(SyncDashboard dashboard)
