@@ -80,3 +80,18 @@ test('limiter caps concurrent work and releases its slot after a failure', async
   assert.equal(transfer.connectionLimitForFile(6, 2), 3);
   assert.equal(transfer.connectionLimitForFile(6, 1), 6);
 });
+
+test("multipart grouping works beyond 1 GiB and within the existing storage limits", () => {
+  const MiB = 1024 ** 2, GiB = 1024 ** 3;
+  const plan = (size, chunk, maximum, connections) => {
+    const chunkCount = Math.ceil(size / chunk);
+    const frames = transfer.multipartFrames({ chunkSizeBytes: chunk, chunkCount }, maximum, connections);
+    return [frames, Math.ceil(chunkCount / frames)];
+  };
+  assert.deepEqual(plan(1 * GiB, 8 * MiB, 64 * MiB, 4), [8, 16]);
+  assert.deepEqual(plan(5 * GiB + 211, 8 * MiB, 64 * MiB, 6), [8, 81]);
+  assert.deepEqual(plan(40 * MiB, 8 * MiB, 64 * MiB, 4), [2, 3]);
+  assert.deepEqual(plan(1 * GiB, 8 * MiB, 16 * MiB, 2), [2, 64]);
+  assert.deepEqual(plan(1 * GiB, 8 * MiB, 8 * MiB, 2), [1, 128]);
+  assert.deepEqual(plan(625 * GiB - 320_000, 64 * MiB, 64 * MiB, 4), [1, 10_000]);
+});
