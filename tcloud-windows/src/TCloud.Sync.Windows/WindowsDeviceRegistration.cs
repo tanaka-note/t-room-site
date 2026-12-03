@@ -6,7 +6,7 @@ using TCloud.Sync.Core;
 namespace TCloud.Sync.Windows;
 
 public sealed record WindowsDeviceRegistration(int Version, string DeviceId, string ScopeHash,
-    string SigningKeyId, string DataKeyId, string Destination, VolumeBinding Volume, long? RootFileId = null);
+    string SigningKeyId, string DataKeyId, string Destination, VolumeBinding Volume, long? RootFileId = null, bool MirrorReadOnly = false);
 
 /// <summary>PC-only DPAPI record. Contains no bearer token, Cookie or exported private key.</summary>
 public sealed class WindowsDeviceRegistrationFile

@@ -40,6 +40,8 @@ public sealed class WindowsDeviceClient : IDisposable
         Func<HttpContent>? content = null, Action<HttpRequestMessage>? configure = null, CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(disposed,this);
+        if (registration.MirrorReadOnly && !MirrorRoute(route, method))
+            throw new InvalidOperationException("読み取り専用の端末ではこの操作を実行できません。");
         using var linked=CancellationTokenSource.CreateLinkedTokenSource(token,lifetime.Token);token=linked.Token;
         for (var attempt=0; attempt<2; attempt++)
         {
@@ -67,8 +69,30 @@ public sealed class WindowsDeviceClient : IDisposable
         var value=await ReadJsonAsync(response,token);
         RequireSuccess(response,value);
         if (value.GetProperty("scopeHash").GetString()!=registration.ScopeHash) throw new CryptographicException("同期範囲が登録と一致しません。");
+        if (registration.MirrorReadOnly && (!value.TryGetProperty("accessMode",out var mode) || mode.GetString()!="mirror-read-only"))
+            throw new CryptographicException("読み取り専用の端末認可を確認できません。");
         return value;
     }
+
+    public async Task RevokeAsync(CancellationToken token=default)
+    {
+        try
+        {
+            using var response=await SendAsync("revoke",HttpMethod.Post,token:token);
+            var value=await ReadJsonAsync(response,token);
+            RequireSuccess(response,value);
+            if (!value.TryGetProperty("revoked",out var revoked) || !revoked.GetBoolean())
+                throw new IOException("端末認可が失効したことを確認できません。");
+        }
+        catch (WindowsDeviceRevokedException) { }
+    }
+
+    private static bool MirrorRoute(string route, HttpMethod method) =>
+        method==HttpMethod.Get && (route=="keys" || route=="catalog/start"
+            || route.StartsWith("catalog/snapshot?",StringComparison.Ordinal)
+            || route.StartsWith("catalog/changes?",StringComparison.Ordinal)
+            || route.StartsWith("content/",StringComparison.Ordinal))
+        || method==HttpMethod.Post && route=="revoke";
 
     private async Task EnsureAccessAsync(bool force, CancellationToken token)
     {
