@@ -14,6 +14,7 @@ internal static class Program
             using var preview = new MirrorForm(Path.GetTempPath(), false, preview: true);
             preview.Show();
             Application.DoEvents();
+            preview.VerifyPreviewLayout();
             using var bitmap = new Bitmap(preview.Width, preview.Height);
             preview.DrawToBitmap(bitmap, new Rectangle(Point.Empty, preview.Size));
             using var output = new FileStream(Path.GetFullPath(args[1]), FileMode.CreateNew, FileAccess.Write, FileShare.None);

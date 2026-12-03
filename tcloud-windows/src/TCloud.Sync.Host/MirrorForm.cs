@@ -11,8 +11,8 @@ internal sealed class MirrorForm : Form
     private readonly Button choose = new() { Text = "外付けドライブを選ぶ", Width = 364, Height = 34 };
     private readonly Button enroll = new() { Text = "パスキーでログイン", Width = 364, Height = 44, Enabled = false };
     private readonly Button publish = new() { Text = "旧版を終了してドライブ直下へ切り替える", Width = 364, Height = 36, Enabled = false };
-    private readonly Button check = new() { Text = "今すぐ照合", Width = 177, Height = 34, Enabled = false };
-    private readonly Button open = new() { Text = "HDDを開く", Width = 177, Height = 34, Enabled = false };
+    private readonly Button check = new() { Text = "今すぐ照合", Width = 174, Height = 34, Enabled = false };
+    private readonly Button open = new() { Text = "HDDを開く", Width = 174, Height = 34, Enabled = false };
     private readonly Label status = new() { Width = 364, Height = 95, Text = "外付けNTFSドライブを選択してください。" };
     private readonly Label selected = new() { Width = 364, Height = 32 };
     private readonly ProgressBar progress = new() { Width = 364, Height = 12 };
@@ -36,7 +36,7 @@ internal sealed class MirrorForm : Form
         ForeColor = Color.FromArgb(41, 56, 49);
         var card = new FlowLayoutPanel { Location = new(30, 26), Size = new(440, 515), Padding = new(36, 24, 36, 24),
             BackColor = Color.White, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        var inline = new FlowLayoutPanel { Width = 364, Height = 40, Margin = new(0) };
+        var inline = new FlowLayoutPanel { Width = 364, Height = 40, Margin = new(0), WrapContents = false };
         inline.Controls.AddRange([check, open]);
         card.Controls.AddRange([new Label { Text = "T-Cloud", Width = 364, Height = 48, Font = new(Font.FontFamily, 20, FontStyle.Bold) },
             new Label { Text = "パスキーを使ってログインしてください。", Width = 364, Height = 32 },
@@ -78,6 +78,13 @@ internal sealed class MirrorForm : Form
             Hide();
         };
         FormClosed += (_, _) => { timer.Dispose(); tray.Dispose(); menu.Dispose(); life.Dispose(); };
+    }
+
+    internal void VerifyPreviewLayout()
+    {
+        var row = check.Parent!;
+        if (check.Bottom > row.ClientSize.Height || open.Bottom > row.ClientSize.Height || open.Right > row.ClientSize.Width)
+            throw new InvalidOperationException("HDD同期操作が表示領域からはみ出しています。");
     }
 
     private void ShowStatus()
