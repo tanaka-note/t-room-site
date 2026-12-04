@@ -15,16 +15,20 @@ internal sealed class MirrorHistoryForm : Form
 
         var close = new Button { Text = "閉じる", DialogResult = DialogResult.Cancel, AutoSize = true };
         CancelButton = close;
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 44, Padding = new(8) };
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(8) };
         footer.Controls.Add(close);
-        Controls.Add(footer);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footer.AutoSize = true;
+        layout.Controls.Add(footer, 0, 1);
+        Controls.Add(layout);
 
         if (entries.Count == 0)
         {
             var empty = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
                 Text = "まだ同期履歴はありません。HDDに反映された変更がここに表示されます。" };
-            Controls.Add(empty);
-            empty.BringToFront();
+            layout.Controls.Add(empty, 0, 0);
             return;
         }
 
@@ -35,8 +39,10 @@ internal sealed class MirrorHistoryForm : Form
             RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             BackgroundColor = Color.White, BorderStyle = BorderStyle.None
         };
-        table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "反映日時", Width = 164 });
-        table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "操作", Width = 120 });
+        table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "反映日時",
+            Width = TextRenderer.MeasureText("2000/00/00 00:00:00", Font).Width + 28 });
+        table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "操作",
+            Width = TextRenderer.MeasureText("移動・名前変更", Font).Width + 24 });
         table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "HDD上のパス", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
         table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "変更前のパス", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
         table.CellValueNeeded += (_, e) =>
@@ -58,8 +64,13 @@ internal sealed class MirrorHistoryForm : Form
                 _ => null
             };
         };
+        table.CellToolTipTextNeeded += (_, e) =>
+        {
+            if (e.RowIndex < 0) return;
+            var item = entries[e.RowIndex];
+            e.ToolTipText = e.ColumnIndex switch { 2 => item.Path, 3 => item.PreviousPath ?? "", _ => "" };
+        };
         table.RowCount = entries.Count;
-        Controls.Add(table);
-        table.BringToFront();
+        layout.Controls.Add(table, 0, 0);
     }
 }
