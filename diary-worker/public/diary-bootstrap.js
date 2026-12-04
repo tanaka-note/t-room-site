@@ -171,6 +171,10 @@
   }, { signal: events.signal });
   updateInstallButtons();
   (async () => {
+    if (/^#hdd-photo-sync=[A-Za-z0-9_-]{1,2400}$/.test(location.hash)) {
+      showLogin("HDDの日記写真同期を登録するため、全体オーナーのパスキーを使ってログインしてください。");
+      return;
+    }
     try {
       const session = await api("/session");
       if (session.authenticated) await enterDiary(session);

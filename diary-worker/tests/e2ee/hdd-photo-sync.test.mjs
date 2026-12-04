@@ -69,8 +69,10 @@ test("HDD device sees only published originals and explicit removals under curre
   const registration={id,publicKey,keys:hddHouseholds.map(household=>({household,epoch:1,wrapped:b64(new Uint8Array(384))}))};
   const register=session=>call("register",{method:"POST",value:registration,session});
   assert.equal((await register({...owner,isGlobalOwner:false})).status,403);
-  assert.equal((await register(owner)).status,200);
-  assert.equal((await register(owner)).status,409);
+  const recent={...owner,startedAt:new Date().toISOString()};
+  assert.equal((await register({...recent,startedAt:new Date(Date.now()-301000).toISOString()})).status,403);
+  assert.equal((await register(recent)).status,200);
+  assert.equal((await (await register(recent)).json()).reused,true);
   assert.equal((await call("keys")).status,403);
   assert.equal((await call("keys",{proof:true,pathOverride:"/wrong"})).status,403);
   assert.equal((await call("keys",{proof:true,stamp:1000000000})).status,403);

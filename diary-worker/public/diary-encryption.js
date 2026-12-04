@@ -212,13 +212,19 @@ async function prepareHddPair({client, session, pair, request, select, progress}
   const encryptionKey=await crypto.subtle.importKey("jwk", pair.encryptionKey,
     {name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
   const keys=[];
+  for (const household of households) {
+    const epoch=client.directory.epochs[`${household}:published`];
+    const seed=client.photoSeeds.get(household);
+    if (!seed || !Number.isSafeInteger(epoch)) throw new Error("日記の写真鍵を確認できません。");
+    keys.push({household,epoch,wrapped:await wrapPhotoIndexKey(seed,household,epoch,encryptionKey)});
+  }
+  // Register while the fresh passkey verification is still current. Only
+  // records whose photo indexes are ready can be served to the device.
+  await request("/hdd-photos/register",{method:"POST",body:{id:pair.id,publicKey:pair.publicKey,keys}});
   try {
     for (const household of households) {
       if (client.household!==household) await select(household);
       await client.sync();
-      const epoch=client.directory.epochs[`${household}:published`];
-      const seed=client.photoSeeds.get(household);
-      if (!seed || !Number.isSafeInteger(epoch)) throw new Error("日記の写真鍵を確認できません。");
       const entries=[...client.records.values()].filter(record=>record.row.state==="published"&&record.row.photoIds.length);
       let next=0, completed=0;
       await Promise.allSettled(Array.from({length:Math.min(4,entries.length)},async()=>{
@@ -232,9 +238,7 @@ async function prepareHddPair({client, session, pair, request, select, progress}
         const failed=results.find(result=>result.status==="rejected");
         if(failed)throw failed.reason;
       });
-      keys.push({household,epoch,wrapped:await wrapPhotoIndexKey(seed,household,epoch,encryptionKey)});
     }
-    await request("/hdd-photos/register",{method:"POST",body:{id:pair.id,publicKey:pair.publicKey,keys}});
   } finally {
     if (client.household!==initial&&!client.closed) await select(initial);
   }

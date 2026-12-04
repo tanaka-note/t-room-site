@@ -220,6 +220,9 @@ async function htmlSession(env, session) {
 async function register(request, env, session) {
   if (!session.isGlobalOwner || session.accountId !== "main-admin" || session.identityId !== "primary-admin")
     return problem(403, "OwnerRequired");
+  const age = Date.now() - Date.parse(session.startedAt);
+  if (!Number.isFinite(age) || age < 0 || age > 300_000)
+    return problem(403, "RecentPasskeyRequired");
   const value = await body(request, 8000);
   if (!validId(value?.id) || !Array.isArray(value.keys) || value.keys.length !== hddHouseholds.length
       || !hddHouseholds.every(h => value.keys.some(key => key.household === h && validInt(key.epoch)
@@ -233,7 +236,12 @@ async function register(request, env, session) {
     registered:Date.now()
   };
   const result = await env.MEDIA.put(deviceKey(value.id), JSON.stringify(stored), {onlyIf:{etagDoesNotMatch:"*"}});
-  return result ? json({registered:true}) : problem(409, "DeviceAlreadyRegistered");
+  if (result) return json({registered:true});
+  const existing = await (await env.MEDIA.get(deviceKey(value.id)))?.json();
+  const sameAuthority = existing && Object.keys(stored.authority).every(k=>existing.authority[k]===stored.authority[k]);
+  const sameKey = existing && Object.keys(stored.publicKey).every(k=>existing.publicKey[k]===stored.publicKey[k]);
+  const sameScopes = existing && stored.keys.every(k=>existing.keys.some(old=>old.household===k.household&&old.epoch===k.epoch));
+  return sameAuthority&&sameKey&&sameScopes ? json({registered:true,reused:true}) : problem(409,"DeviceAlreadyRegistered");
 }
 
 async function writeIndex(request, env, session, url) {
