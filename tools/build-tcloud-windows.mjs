@@ -9,13 +9,8 @@ const root=fileURLToPath(new URL('../',import.meta.url)),distribution=join(root,
 const packageId=randomUUID(),out=join(distribution,packageId);
 const host=join(out,'payload');mkdirSync(host,{recursive:true});
 function run(command,args){const result=spawnSync(command,args,{cwd:root,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)throw new Error('Windows package build failed.');}
-run(process.execPath,['tools/build-tcloud-shell-probe.mjs']);
 run('dotnet',['publish','tcloud-windows/src/TCloud.Sync.Host','--configuration','Release','--runtime','win-x64','--self-contained','true',
     '-p:DebugType=None','-p:DebugSymbols=false','-warnaserror','--output',host,'--nologo']);
-const shellBase=join(root,'tcloud-windows/artifacts/native-shell');
-const shellId=JSON.parse(readFileSync(join(shellBase,'active.json'),'utf8')).buildId;
-if(!/^[a-f0-9]{64}$/.test(shellId))throw new Error('Invalid Shell build.');
-copyFileSync(join(shellBase,shellId,'TCloud.ShellExtension.dll'),join(host,'TCloud.ShellExtension.dll'));
 copyFileSync(join(root,'tcloud-windows/Install.ps1'),join(out,'Install.ps1'));
 const files=[];
 function walk(directory){for(const item of readdirSync(directory,{withFileTypes:true})){

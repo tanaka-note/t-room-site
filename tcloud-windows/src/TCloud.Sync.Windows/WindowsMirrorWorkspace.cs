@@ -1,5 +1,4 @@
 using System.Security.AccessControl;
-using System.Security.Cryptography;
 using System.Security.Principal;
 using TCloud.Sync.Core;
 
@@ -18,13 +17,11 @@ public sealed class WindowsMirrorWorkspace
     private readonly string root;
     private readonly string workspace;
     private string PublishPath => Path.Combine(Work, "publish.json");
-    private string MoveModePath => Path.Combine(Work, "move-legacy.json");
 
     public string Staging { get; }
     public string Work { get; }
     public bool Published { get; private set; }
     public bool PublicationPending => File.Exists(PublishPath);
-    public bool MovingLegacy => File.Exists(MoveModePath);
     public string Target => Published ? root : Staging;
 
     public static string CreateStaging(string mount)
@@ -33,6 +30,7 @@ public sealed class WindowsMirrorWorkspace
         var root = Root(volume);
         if (!Path.GetFullPath(mount).Equals(root, StringComparison.OrdinalIgnoreCase))
             throw new IOException("外付けNTFSドライブの直下を指定してください。");
+        CheckEmptyRoot(root);
         var workspace = Path.Combine(root, "._TCloudMirror-" + Guid.NewGuid().ToString("N"));
         var parent = new DirectoryInfo(workspace);
         parent.Create(FolderSecurity());
@@ -64,6 +62,8 @@ public sealed class WindowsMirrorWorkspace
         Work = Path.Combine(workspace, "work");
         Verify();
         Published = File.Exists(Path.Combine(Work, "published"));
+        if (!Published && !PublicationPending && File.Exists(Path.Combine(Work, "move-legacy.json")))
+            throw new IOException("旧版からの原本移行が中断されています。原本を保全し、配置を停止しました。");
     }
 
     public void Verify()
@@ -97,11 +97,27 @@ public sealed class WindowsMirrorWorkspace
     {
         Verify();
         if (PublicationPending || Published) return;
-        foreach (var path in Directory.EnumerateFileSystemEntries(Staging))
+        CheckEmptyRoot(root, workspace);
+    }
+
+    internal static void CheckEmptyRoot(string root, string? workspace = null)
+    {
+        foreach (var path in Directory.EnumerateFileSystemEntries(root))
         {
-            var destination = WindowsMirrorEngine.Under(root, Path.GetFileName(path));
-            if (File.Exists(destination) || Directory.Exists(destination))
-                throw new IOException("ドライブ直下に同名の既存項目があります。配置を確認してください。");
+            if (path.Equals(workspace, StringComparison.OrdinalIgnoreCase)) continue;
+            var attributes = File.GetAttributes(path);
+            var name = Path.GetFileName(path);
+            if (attributes.HasFlag(FileAttributes.Directory) && attributes.HasFlag(FileAttributes.System)
+                && (name.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase))) continue;
+            const string prefix = "._TCloudMirror-";
+            if (attributes.HasFlag(FileAttributes.Hidden) && name.StartsWith(prefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(name[prefix.Length..], "N", out _))
+            {
+                CheckPrivateDirectory(path);
+                continue;
+            }
+            throw new IOException("ドライブ直下に既存の項目があります。空の専用ドライブを選んでください。");
         }
     }
 
@@ -140,102 +156,6 @@ public sealed class WindowsMirrorWorkspace
         await WindowsAtomicState.SaveAsync(Path.Combine(Work, "published"), true, token);
         Published = true;
         File.Delete(PublishPath);
-    }
-
-    public bool UsesLegacyVolume(VolumeBinding legacy) =>
-        volume.GuidPath.Equals(legacy.GuidPath, StringComparison.OrdinalIgnoreCase) &&
-        legacy.SerialNumber == volume.SerialNumber && legacy.RelativeRoot.Equals("T-Cloud", StringComparison.OrdinalIgnoreCase);
-
-    public async Task EnableLegacyMovesAsync(CancellationToken token)
-    {
-        Verify();
-        await WindowsAtomicState.SaveAsync(MoveModePath, true, token);
-    }
-
-    public async Task<VerifiedOriginal?> CopySeedAsync(LocalSyncSnapshot? legacy, long id, string version, long size, CancellationToken token)
-    {
-        if (legacy is null || !UsesLegacyVolume(legacy.Volume))
-            return null;
-        var old = legacy.Originals.FirstOrDefault(o => o.Id == id);
-        if (old is not { Complete: true, Deleted: false, Sha256: not null }
-            || old.ContentVersion != version || old.SizeBytes != size) return null;
-        Verify();
-        var legacyRoot = LocalPaths.ResolveUnderRoot(root, legacy.Volume.RelativeRoot);
-        var input = LocalPaths.ResolveUnderRoot(legacyRoot, old.RelativePath);
-        if (MovingLegacy) return await RecoverOrMoveSeedAsync(input, id, version, size, old.Sha256, token);
-        if (!File.Exists(input) || new FileInfo(input).LinkTarget is not null || (CloudFilesLocalStorage.PlaceholderState(input) & 0x30) != 0)
-            return null;
-
-        // Never adopt an unverified local edit or hydrate an old placeholder.
-        await using var source = TryOpen(input);
-        if (source is null || source.Length != size) return null;
-        var output = Path.Combine(Work, Guid.NewGuid().ToString("N") + ".seed");
-        var ready = false;
-        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(1024 * 1024);
-        try
-        {
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024,
-                FileOptions.Asynchronous | FileOptions.WriteThrough);
-            long copied = 0;
-            int count;
-            while ((count = await source.ReadAsync(buffer.AsMemory(), token)) != 0)
-            {
-                hash.AppendData(buffer, 0, count);
-                await destination.WriteAsync(buffer.AsMemory(0, count), token);
-                copied += count;
-            }
-            var actual = Convert.ToHexString(hash.GetHashAndReset());
-            if (copied != size || !actual.Equals(old.Sha256, StringComparison.OrdinalIgnoreCase)) return null;
-            await destination.FlushAsync(token);
-            destination.Flush(true);
-            Verify();
-            ready = true;
-            return new(Stream.Null, actual, output);
-        }
-        finally
-        {
-            System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            if (!ready && File.Exists(output)) File.Delete(output);
-        }
-    }
-
-    private async Task<VerifiedOriginal?> RecoverOrMoveSeedAsync(string input, long id, string version, long size, string sha256, CancellationToken token)
-    {
-        var checkpoint = WindowsMirrorSeed.Checkpoint(Work, id);
-        var pending = await WindowsAtomicState.LoadAsync<PendingSeed>(checkpoint, token);
-        if (pending?.Id == id && pending.Version == version && pending.Size == size && pending.Sha256 == sha256)
-        {
-            var saved = WindowsMirrorEngine.Under(Work, pending.Name);
-            if (File.Exists(saved))
-            {
-                await using var reader = new FileStream(saved, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan);
-                if (reader.Length != size || !Convert.ToHexString(await SHA256.HashDataAsync(reader, token))
-                    .Equals(sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("中断した移行の原本を照合できません。移動済みの原本は保持されています。");
-                return new(Stream.Null, sha256, saved);
-            }
-        }
-        if (!File.Exists(input) || new FileInfo(input).LinkTarget is not null || (CloudFilesLocalStorage.PlaceholderState(input) & 0x30) != 0)
-            return null;
-
-        var name = Guid.NewGuid().ToString("N") + WindowsMirrorSeed.Suffix;
-        var destination = WindowsMirrorEngine.Under(Work, name);
-        return await WindowsMirrorSeed.MoveAsync(input, destination, size, sha256, async cancellation =>
-        {
-            Verify();
-            await WindowsAtomicState.SaveAsync(checkpoint, new PendingSeed(id, version, size, sha256, name), cancellation);
-            Verify();
-        }, path => ProtectNew(path, false), token);
-    }
-
-    private sealed record PendingSeed(long Id, string Version, long Size, string Sha256, string Name);
-
-    private static FileStream? TryOpen(string path)
-    {
-        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan); }
-        catch (IOException) { return null; }
     }
 
     private static string Root(StorageVolume value)
