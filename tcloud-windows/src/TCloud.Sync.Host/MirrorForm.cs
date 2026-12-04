@@ -11,7 +11,7 @@ internal sealed class MirrorForm : Form
     private readonly Button enroll = new() { Text = "パスキーでログイン", Width = 364, Height = 44, Enabled = false };
     private readonly Button history = new() { Text = "同期履歴", Width = 364, Height = 36, Enabled = false };
     private readonly Button setupDiary = new() { Text = "日記写真を登録", Width = 364, Height = 32, Enabled = false };
-    private readonly Label diaryStatus = new() { Width = 364, Height = 38 };
+    private readonly Label diaryStatus = new() { Width = 364, Height = 64 };
     private readonly Button check = new() { Text = "今すぐ照合", Width = 174, Height = 34, Enabled = false };
     private readonly Button open = new() { Text = "HDDを開く", Width = 174, Height = 34, Enabled = false };
     private readonly Label status = new() { Width = 364, Height = 95, Text = "外付けNTFSドライブを選択してください。" };
@@ -108,6 +108,13 @@ internal sealed class MirrorForm : Form
         if (check.Bottom > row.ClientSize.Height || open.Bottom > row.ClientSize.Height || open.Right > row.ClientSize.Width
             || diaryStatus.Bottom > diaryStatus.Parent!.ClientSize.Height)
             throw new InvalidOperationException("HDD同期操作が表示領域からはみ出しています。");
+        foreach (var phase in new[] {DiaryPhotoSyncPhase.ReadingCatalog,DiaryPhotoSyncPhase.ApplyingPhotos})
+        {
+            UpdateDiaryProgress(new("tanaka-household",phase,1804,2450));
+            var measured=TextRenderer.MeasureText(diaryStatus.Text,diaryStatus.Font,diaryStatus.ClientSize,TextFormatFlags.WordBreak);
+            if(measured.Height>diaryStatus.ClientSize.Height)
+                throw new InvalidOperationException($"Diary progress {phase}: measured {measured.Height}px, available {diaryStatus.ClientSize.Height}px.");
+        }
     }
 
     private void ShowStatus()
@@ -264,8 +271,10 @@ internal sealed class MirrorForm : Form
         {
             var registration=await WindowsDiaryPhotoClient.LoadAsync(diaryRegistrationPath,token);
             if (registration is null) return;
-            if (registration.Approved) diaryStatus.Text="日記写真の差分を確認しています。";
-            var progress=new Progress<int>(count=>diaryStatus.Text=$"日記写真を照合中 {count:N0} 件");
+            if (registration.Approved) diaryStatus.Text="日記写真の端末認可を確認しています。";
+            else if (!diaryStatus.Text.StartsWith("日記写真の確認コード ",StringComparison.Ordinal))
+                diaryStatus.Text="日記写真の初回登録を確認しています。";
+            var progress=new Progress<DiaryPhotoSyncProgress>(UpdateDiaryProgress);
             var count=await Task.Run(async()=>{
                 using var client=new WindowsDiaryPhotoClient(registration);
                 return await new WindowsDiaryPhotoMirror(workspace).SyncAsync(client,token,progress);
@@ -279,8 +288,27 @@ internal sealed class MirrorForm : Form
             if (!diaryStatus.Text.StartsWith("日記写真の確認コード ",StringComparison.Ordinal))
                 diaryStatus.Text="日記写真の登録・認可の確認を待っています。";
         }
+        catch (HttpRequestException error) when (error.StatusCode==System.Net.HttpStatusCode.Conflict)
+        {
+            diaryStatus.Text="日記写真の一覧を待っています。自動で再試行します。";
+        }
+        catch (HttpRequestException)
+        {
+            diaryStatus.Text="日記写真の通信を確認できません。自動で再試行します。";
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (Expected(error)) { diaryStatus.Text=SafeMessage(error); }
+    }
+
+    private void UpdateDiaryProgress(DiaryPhotoSyncProgress progress)
+    {
+        var owner=WindowsDiaryPhotoMirror.HouseholdName(progress.Household);
+        diaryStatus.Text=progress.Phase switch
+        {
+            DiaryPhotoSyncPhase.ReadingCatalog=>$"{owner}の日記写真一覧を確認中\r\n確認済み {progress.Completed:N0} 記事",
+            _ when progress.Total==0=>$"日記写真の変更を反映中（{owner}）",
+            _=>$"{owner}の日記写真を保存・照合中\r\n確認済み {progress.Completed:N0} / {progress.Total:N0} 枚"
+        };
     }
 
     private async Task ShowHistoryAsync()

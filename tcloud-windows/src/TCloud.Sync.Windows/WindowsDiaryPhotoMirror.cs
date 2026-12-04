@@ -10,6 +10,10 @@ internal sealed record DiaryHddFolder(long FileId, string Stage);
 internal sealed record DiaryHddChange(string Household,string EntryId,DiaryHddRecord Record,DiaryHddFile? Before,
     DiaryHddFile? After,string? Stage,MirrorChange History);
 
+public enum DiaryPhotoSyncPhase { ReadingCatalog, ApplyingPhotos }
+
+public sealed record DiaryPhotoSyncProgress(string Household, DiaryPhotoSyncPhase Phase, int Completed, int Total = 0);
+
 public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
 {
     private string Work => Path.Combine(workspace.Work,"diary-photos");
@@ -18,7 +22,7 @@ public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
     public static bool OwnsRoot(WindowsMirrorWorkspace workspace) =>
         File.Exists(Path.Combine(workspace.Work,"diary-photos",FolderMarker("日記")));
 
-    public async Task<int> SyncAsync(WindowsDiaryPhotoClient client,CancellationToken token,IProgress<int>? progress=null)
+    public async Task<int> SyncAsync(WindowsDiaryPhotoClient client,CancellationToken token,IProgress<DiaryPhotoSyncProgress>? progress=null)
     {
         if (!workspace.Published) throw new IOException("HDDの初回配置が完了していません。");
         workspace.Verify();
@@ -38,13 +42,19 @@ public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
                 var scope=keys[household];
                 if(saved is not null&&saved.Epoch>scope.Epoch)
                     throw new InvalidDataException("日記写真の鍵の世代が以前より古くなっています。");
-                var (sequence,rows)=await ReadCatalogAsync(client,household,since,scope,token);
+                var (sequence,rows)=await ReadCatalogAsync(client,household,since,scope,token,progress);
+                var total=rows.Sum(item=>item.Entry?.Photos.Length??0);
+                var applied=0;
+                void ReportApplied() => progress?.Report(new(household,DiaryPhotoSyncPhase.ApplyingPhotos,applied,total));
+                if(rows.Count>0) ReportApplied();
                 foreach(var (row,entry) in rows)
                 {
-                    await ApplyEntryAsync(client,household,row,entry,token);
-                    count+=entry?.Photos.Length ?? 0;
-                    progress?.Report(count);
+                    await ApplyEntryAsync(client,household,row,entry,()=>{
+                        applied++;
+                        ReportApplied();
+                    },token);
                 }
+                count+=applied;
                 if(sequence!=since||saved?.Epoch!=scope.Epoch)
                 {
                     workspace.Verify();
@@ -59,13 +69,15 @@ public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
         }
     }
 
-    private static async Task<(long Sequence,List<(DiaryPhotoRow Row,DiaryPhotoEntry? Entry)> Rows)> ReadCatalogAsync(
-        WindowsDiaryPhotoClient client,string household,long since,(long Epoch,byte[] Key) scope,CancellationToken token)
+    internal static async Task<(long Sequence,List<(DiaryPhotoRow Row,DiaryPhotoEntry? Entry)> Rows)> ReadCatalogAsync(
+        WindowsDiaryPhotoClient client,string household,long since,(long Epoch,byte[] Key) scope,CancellationToken token,
+        IProgress<DiaryPhotoSyncProgress>? progress=null)
     {
         var sequence=-1L;
         var cursor="";
         var rows=new List<(DiaryPhotoRow,DiaryPhotoEntry?)>();
         var seen=new HashSet<string>(StringComparer.Ordinal);
+        progress?.Report(new(household,DiaryPhotoSyncPhase.ReadingCatalog,0));
         do
         {
             var page=await client.CatalogAsync(household,since,sequence,cursor,token);
@@ -91,12 +103,13 @@ public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
                 ||StringComparer.Ordinal.Compare(page.Next,cursor)<=0))
                 throw new InvalidDataException("日記写真の一覧の続きが不正です。");
             cursor=page.Next ?? "";
+            progress?.Report(new(household,DiaryPhotoSyncPhase.ReadingCatalog,rows.Count));
         }while(cursor.Length>0);
         return (sequence,rows);
     }
 
     private async Task ApplyEntryAsync(WindowsDiaryPhotoClient client,string household,DiaryPhotoRow row,
-        DiaryPhotoEntry? entry,CancellationToken token)
+        DiaryPhotoEntry? entry,Action photoChecked,CancellationToken token)
     {
         workspace.Verify();
         var baseline=await WindowsAtomicState.LoadAsync<DiaryHddRecord>(RecordPath(household,row.Id),token) ?? new([]);
@@ -116,13 +129,15 @@ public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
                 {
                     RequireOriginal(TargetPath(prior.Path),prior);
                     if(prior.Size!=photo.Size) throw new IOException("保存済みの日記写真のサイズが変わりました。");
-                    if(prior.Path==path) continue;
-                    var moved=prior with {Path=path};
-                    files[photo.Id]=moved;
-                    await ChangeAsync(household,row.Id,files,prior,moved,null,MirrorChangeKind.Moved,token);
-                    continue;
+                    if(prior.Path!=path)
+                    {
+                        var moved=prior with {Path=path};
+                        files[photo.Id]=moved;
+                        await ChangeAsync(household,row.Id,files,prior,moved,null,MirrorChangeKind.Moved,token);
+                    }
                 }
-                await DownloadAsync(client,household,row,photo,path,files,token);
+                else await DownloadAsync(client,household,row,photo,path,files,token);
+                photoChecked();
             }
             foreach(var prior in files.Values.Where(photo=>!wanted.Contains(photo.Id)).ToArray())
                 await RemoveAsync(household,row.Id,files,prior,token);
@@ -244,14 +259,16 @@ public sealed class WindowsDiaryPhotoMirror(WindowsMirrorWorkspace workspace)
         verifiedFolders.Add(relative);
     }
 
+    public static string HouseholdName(string household) => household switch
+    {
+        "tanaka-household"=>"田中宏知",
+        "chiharu-household"=>"田中千晴",
+        _=>throw new InvalidDataException("日記の保存先が不正です。")
+    };
+
     internal static string RelativePath(string household,string date,string entry,int index,DiaryPhotoFile photo)
     {
-        var owner=household switch
-        {
-            "tanaka-household"=>"田中宏知",
-            "chiharu-household"=>"田中千晴",
-            _=>throw new InvalidDataException("日記の保存先が不正です。")
-        };
+        var owner=HouseholdName(household);
         if(!Guid.TryParseExact(photo.Id,"D",out var uuid)||!ValidEntryId(entry)||index is <0 or >=5000
             ||!DateOnly.TryParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day))
             throw new InvalidDataException("日記写真の保存名を作成できません。");
