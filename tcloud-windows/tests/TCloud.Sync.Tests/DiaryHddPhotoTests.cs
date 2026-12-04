@@ -36,6 +36,7 @@ internal static class DiaryHddPhotoTests
             Check(keys.Count==2 && keys.Values.All(scope=>scope.Key.SequenceEqual(key)),"The device unwraps the two photo-only keys.");
 
             var household=WindowsDiaryPhotoClient.Households[0];
+            await VerifyCatalogProgress(payload.GetProperty("publicKey"),registration,household,key);
             var photo=new DiaryPhotoFile("49bf01d0-8cce-4eda-a65a-4900dbfed9b7","../../test.JPG",3,Encode(key));
             var aad=Encoding.UTF8.GetBytes($"T-ROOM Diary HDD photo index v1\n{household}\n12\n3\n1");
             var plain=JsonSerializer.SerializeToUtf8Bytes(new {date="2026-12-01",photos=new [] {new {id=photo.Id,fileName=photo.FileName,size=photo.Size,key=photo.Key}}});
@@ -62,6 +63,33 @@ internal static class DiaryHddPhotoTests
         }
     }
 
+    private static async Task VerifyCatalogProgress(JsonElement signing,DiaryPhotoRegistration registration,string household,byte[] key)
+    {
+        var updates=new List<DiaryPhotoSyncProgress>();
+        var rows=Enumerable.Range(10,21).Select(id=>new DiaryPhotoRow(id.ToString(),0,0,[],null)).ToArray();
+        using var transport=new HttpClient(new Fixture(signing,registration,new {keys=Array.Empty<object>()},uri=>{
+            if(uri.Query.Contains("at=-1&after=",StringComparison.Ordinal))
+            {
+                Check(updates.Select(update=>update.Completed).SequenceEqual([0]),"Catalog progress is visible before the first page arrives.");
+                return new DiaryPhotoPage(42,rows[..20],"29");
+            }
+            Check(uri.Query.EndsWith("at=42&after=29",StringComparison.Ordinal),"The second page uses the same catalog snapshot.");
+            Check(updates.Select(update=>update.Completed).SequenceEqual([0,20]),"Progress advances before the next page is requested.");
+            return new DiaryPhotoPage(42,rows[20..],null);
+        }));
+        using var client=new WindowsDiaryPhotoClient(registration,transport);
+        var result=await WindowsDiaryPhotoMirror.ReadCatalogAsync(client,household,41,(1,key),default,new ReportTo(updates));
+        Check(result.Sequence==42 && result.Rows.Count==21 &&
+            updates.Select(update=>update.Completed).SequenceEqual([0,20,21]) &&
+            updates.All(update=>update.Household==household && update.Phase==DiaryPhotoSyncPhase.ReadingCatalog),
+            "Every verified page reports its count before original application starts.");
+    }
+
+    private sealed class ReportTo(List<DiaryPhotoSyncProgress> updates):IProgress<DiaryPhotoSyncProgress>
+    {
+        public void Report(DiaryPhotoSyncProgress value)=>updates.Add(value);
+    }
+
     private static byte[] Seal(byte[] value,byte[] key,byte[] nonce,byte[] aad)
     {
         var ciphertext=new byte[value.Length];
@@ -85,12 +113,15 @@ internal static class DiaryHddPhotoTests
         throw new Exception("Expected "+typeof(T).Name);
     }
 
-    private sealed class Fixture(JsonElement signing,DiaryPhotoRegistration registration,object value):HttpMessageHandler
+    private sealed class Fixture(JsonElement signing,DiaryPhotoRegistration registration,object value,
+        Func<Uri,DiaryPhotoPage>? catalog=null):HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
         {
-            Check(request.Method==HttpMethod.Get && request.RequestUri!.AbsoluteUri==
-                WindowsDiaryPhotoClient.Origin+"/diary/api/hdd-photos/keys","The Windows request is read-only and pinned to Diary.");
+            var uri=request.RequestUri!;
+            var suffix=catalog is null?"keys":"catalog";
+            Check(request.Method==HttpMethod.Get && uri.GetLeftPart(UriPartial.Path)==
+                WindowsDiaryPhotoClient.Origin+"/diary/api/hdd-photos/"+suffix,"The Windows request is read-only and pinned to Diary.");
             var id=request.Headers.GetValues("X-Diary-HDD-Device").Single();
             var date=request.Headers.GetValues("X-Diary-HDD-Time").Single();
             var proof=WindowsPasskey.Decode(request.Headers.GetValues("X-Diary-HDD-Proof").Single(),64,64);
@@ -106,7 +137,7 @@ internal static class DiaryHddPhotoTests
             Check(id==registration.Id && publicKey.VerifyData(message,proof,HashAlgorithmName.SHA256,
                 DSASignatureFormat.IeeeP1363FixedFieldConcatenation),"Device proof binds the owner, GET and resource.");
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-            {Content=System.Net.Http.Json.JsonContent.Create(value)});
+            {Content=System.Net.Http.Json.JsonContent.Create(catalog is null?value:catalog(uri))});
         }
     }
 }
