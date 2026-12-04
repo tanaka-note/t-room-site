@@ -12,6 +12,9 @@ import {readSnapshotPages} from '../../e2ee/snapshot.mjs';
 import {photoHeader} from '../../e2ee/photo-crypto.mjs';
 
 const f=await systemFixture(),user=f.users['main-admin'],trust=await publicTrustPackage(f.configuration);
+const visibleMonth=new Intl.DateTimeFormat('en-CA',{
+  year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tokyo'
+}).format(new Date()).slice(0,7);
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
 const root=resolve(fileURLToPath(new URL('../../public/',import.meta.url))),errors=[],requests=[];
 let origin;
@@ -50,7 +53,7 @@ function seedLegacyPhoto(fileName) {
 }
 const old = seedLegacyPhoto('legacy.png'), oldId = old.id;
 const store=createStore(f.db,{households:writer.directory.households,epochs:writer.directory.epochs,directory:writer.directory,photos:legacyRegistry});writer.transport.mutation=(p,o)=>store.mutation(writer.actor,p,o);
-const entry=await writer.commitAction('seed',{entryDate:'2026-11-18',title:'Mixed photos',content:`[[写真:${oldId}]]\n${'Scroll position fixture\n'.repeat(45)}`,tags:[],photos:[old]},{state:'published'});
+const entry=await writer.commitAction('seed',{entryDate:`${visibleMonth}-18`,title:'Mixed photos',content:`[[写真:${oldId}]]\n${'Scroll position fixture\n'.repeat(45)}`,tags:[],photos:[old]},{state:'published'});
 const browser=await chromium.launch({headless:true});
 try{
   const desktop=process.argv.includes('--desktop');
@@ -248,7 +251,7 @@ try{
     const photos = Array.from({ length: 44 }, (_, index) => seedLegacyPhoto(`album-${index}.png`));
     await writer.sync();
     await writer.commitAction('seed-album-prefetch', {
-      entryDate: '2026-11-17', title: 'Album scroll fixture', tags: [], photos,
+      entryDate: `${visibleMonth}-17`, title: 'Album scroll fixture', tags: [], photos,
       content: photos.map(({ id }) => `[[写真:${id}]]`).join('\n')
     }, { state: 'published' });
     await page.click('#camera-roll-button');

@@ -7,7 +7,7 @@ import {createStore as createEncryptedStore} from '../e2ee/store.mjs';
 import { migrationInventory,importMigration } from '../e2ee/migration-store.mjs';
 import { rotationStatus,rotationInventory,beginRotation,stageRotation,commitRotation,maintenanceInventory } from '../e2ee/rotation-store.mjs';
 import { proxyDiaryAuthentication,diaryEncryptionOrigin,assertDiaryEncryptionOrigin } from "../e2ee/origin.mjs";
-import { drainEncryptedMedia } from "../e2ee/media.mjs";
+import { drainEncryptedMedia, handleHddPhotos } from "../e2ee/media.mjs";
 import { parseRecord } from "../e2ee/store.mjs";
 import { encryptionEnabled,encryptionStatus,handleEncryptedApi,photoMigrationEnabled } from "../e2ee/http.mjs";
 import { readRollout,transitionRollout } from "../e2ee/rollout.mjs";
@@ -203,6 +203,13 @@ export default {
         let sessionPromise;
         const readTimedSession = () => timing.measure("diary_auth", () => readSession(request, env));
         const getSession = (fresh = false) => fresh ? readTimedSession() : (sessionPromise ??= readTimedSession());
+        if (path.startsWith("/api/hdd-photos/"))
+          return secureResponse(await handleHddPhotos(request, env, url, path, getSession,
+            request.method === "POST" && validMutationRequest(request,url), session=>recordSecurityAudit(env,request,{
+              service:"diary",eventType:"diary_hdd_device_registered",outcome:"success",authMethod:"passkey",
+              identityId:session.identityId,credentialId:session.credentialId,serviceLinkId:session.serviceLinkId,
+              serviceAccountId:session.serviceAccountId,role:"global_owner",sessionId:session.sessionId
+            })));
         const response = await timing.measure("diary_handler", () => withPasswordLoginAudit(env, request, "diary", () => handleApi(request, env, url, path, context, getSession, timing)));
         // Snapshot bytes are already gzipped. Apply the manual encoding mode
         // after every session/header wrapper has reconstructed the Response.

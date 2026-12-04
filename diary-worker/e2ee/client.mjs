@@ -85,6 +85,7 @@ export class EncryptedDiaryClient {
     this.preparedBindings = new WeakMap();
     this.lazy=lazy;this.documentLoads=new WeakMap();this.background=null;
     this.indexCacheState=null;
+    this.photoSeeds=new Map();
     this.progressTimer=null;
     this.onProgress=()=>{};this.onBackgroundError=()=>{};
   }
@@ -95,6 +96,7 @@ export class EncryptedDiaryClient {
     this.records.clear();
     this.albumCache = null;
     this.keys.clear();this.recordKeys.clear();
+    this.photoSeeds.clear();
     this.sequence = undefined;
     this.revisionFloor.clear();
     this.pending.clear();
@@ -121,6 +123,7 @@ export class EncryptedDiaryClient {
     clearTimeout(this.progressTimer);this.progressTimer=null;
     this.closed = true;
     this.keys.clear();this.recordKeys.clear();
+    this.photoSeeds.clear();
     this.records.clear();
     this.albumCache = null;
     this.revisionFloor.clear();
@@ -701,6 +704,11 @@ export class EncryptedDiaryClient {
     )
       throw new Error("InvalidReceipt");
     this.pending.delete(intent);
+    const photoRow=this.preparedBindings.get(proposal);
+    if (photoRow?.state==="published"&&photoRow.photoIds.length&&this.transport.photoIndex) {
+      // A photo-index outage cannot turn a committed diary edit into a failed save.
+      await this.transport.photoIndex(photoRow,entry).catch(()=>{});
+    }
     if (refresh) {await this.sync({sessionChecked:true});if(this.records.has(result.id))await this.hydrate(result.id);}
     else {
       this.albumCache = null;

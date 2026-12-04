@@ -122,6 +122,16 @@ internal static class WindowsMirrorTests
             await File.WriteAllTextAsync(unrelatedOnDrive, "original");
             await Throws<IOException>(() => Task.Run(() => WindowsMirrorWorkspace.CheckEmptyRoot(emptyDrive, workspace)));
             Check(File.ReadAllText(unrelatedOnDrive) == "original", "first setup preserves other files on a populated drive");
+
+            var diaryRoot=Path.Combine(target,"日記");
+            Directory.CreateDirectory(diaryRoot);
+            var diaryPhoto=Path.Combine(diaryRoot,"leave-in-diary.jpg");
+            await File.WriteAllTextAsync(diaryPhoto,"diary-only");
+            engine=new WindowsMirrorEngine(work,()=>target,()=>{},device,synchronizer,rsa,reservedRoot:"日記");
+            catalogSource.Set(6,Folder(6,"日記"),FileItem(6,"cloud.txt",'e'));
+            await engine.SyncAsync();
+            Check(File.ReadAllText(diaryPhoto)=="diary-only" && File.Exists(Path.Combine(target,"日記~folder7","cloud.txt")),
+                "a Cloud folder with the Diary root name stays in the Cloud mirror without touching Diary originals");
         }
         finally
         {

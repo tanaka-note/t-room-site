@@ -13,7 +13,8 @@ internal sealed record MirrorPlacement(WindowsCatalogEntry Entry, string Path);
 
 /// <summary>Places verified ordinary files. The Windows user has read access; this process owns the storage.</summary>
 public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget, Action verifyVolume,
-    WindowsDeviceClient device, WindowsCatalogSynchronizer catalog, RSA key, Action<string, bool>? protectNew = null)
+    WindowsDeviceClient device, WindowsCatalogSynchronizer catalog, RSA key, Action<string, bool>? protectNew = null,
+    string? reservedRoot = null)
 {
     private readonly string work = Path.GetFullPath(ownedWork);
     private string Records => Path.Combine(work, "records");
@@ -31,7 +32,7 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
         await FinishDeletionAsync(token);
         var state = await catalog.RefreshAsync(token);
         using var resolver = new CloudOriginalResolver(key, state.Remote, keys);
-        var (folders, files) = Layout(state.Remote, resolver);
+        var (folders, files) = Layout(state.Remote, resolver, reservedRoot);
         LocalPaths.ValidateAllUnderRoot(target, folders.Select(e => e.Path).Concat(files.Select(e => e.Path)));
         var desired = files.ToDictionary(e => e.Entry.Id);
         var removed = state.Remote.Where(e => e.State is "trashed" or "purged").ToLookup(e => e.Kind, e => e.Id);
@@ -259,12 +260,14 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
             throw new IOException("保存済み原本の識別情報が一致しません。");
     }
 
-    private static (MirrorPlacement[] Folders, MirrorPlacement[] Files) Layout(WindowsCatalogEntry[] remote, CloudOriginalResolver resolver)
+    private static (MirrorPlacement[] Folders, MirrorPlacement[] Files) Layout(WindowsCatalogEntry[] remote, CloudOriginalResolver resolver,
+        string? reservedRoot)
     {
         var entries = remote.Where(e => e.State == "present").ToDictionary(e => (e.Kind, e.Id));
         var resolvedFolders = resolver.DescribeFolders().ToDictionary(e => e.Id);
         var relative = new Dictionary<long, string>();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (reservedRoot is not null) used.Add(reservedRoot);
         string Unique(string path, WindowsCatalogEntry entry)
         {
             if (used.Add(path)) return path;

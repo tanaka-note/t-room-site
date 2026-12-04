@@ -4,10 +4,10 @@ import { openCipherCache,openThumbnailCache } from './crypto/e2ee/cache.mjs';
 import { createPrivateNavigation } from './crypto/e2ee/privacy.mjs';
 import { createEncryptedDiaryApi } from './crypto/e2ee/ui-api.mjs';
 import { createEncryptedMediaClient } from './crypto/e2ee/media-client.mjs';
-import { validatePublicTrust,DIARY_READER_PROTOCOL } from './crypto/e2ee/crypto.mjs';
+import { validatePublicTrust,unb64,DIARY_READER_PROTOCOL } from './crypto/e2ee/crypto.mjs';
 import {TRUST_PIN,sameTrust,checkTrustFloor,rememberTrustFloor} from './crypto/e2ee/trust.mjs';
 import {saveDevice,loadDevice,clearDevice} from './crypto/e2ee/device.mjs';
-import {takePreparedVault,photoReadContext} from './crypto/e2ee/session.mjs';
+import {takePreparedVault,photoReadContext,sealPhotoIndex,wrapPhotoIndexKey} from './crypto/e2ee/session.mjs';
 import {readDiaryStartup} from './crypto/e2ee/startup-read.mjs';
 const PIN='tlain-diary-authority-public-v1';
 const CACHE_OPEN_TIMEOUT_MS = 2500;
@@ -61,7 +61,8 @@ async function createEncryptedDiary(session,authentication,startupProfile) {
         fetchHead:h=>request(`/head?${new URLSearchParams({household:h,pageLimit:LARGE_SNAPSHOT_PAGE_SIZE})}`,{signal})}
     ),
     mutation:(proposal,operation)=>request('/mutation',{method:'POST',body:{proposal,operation}}),
-    remove:proposal=>request('/remove',{method:'POST',body:proposal})
+    remove:proposal=>request('/remove',{method:'POST',body:proposal}),
+    ...(initial.rollout.hddPhotoSync?{photoIndex:(row,entry)=>writeHddPhotoIndex(client,nativeApi,row,entry)}:{})
   };
   try{cache=await openCipherCache(undefined,{openTimeoutMs:CACHE_OPEN_TIMEOUT_MS});}catch{/* A browser without IndexedDB can still decrypt online. */}
   client=new EncryptedDiaryClient({transport,profile:initial.profile,anchor:pin.anchor,minimumGeneration:Math.max(pin.minimumGeneration,initial.minimumGeneration),documentFormat:typeof CompressionStream==='function'?2:1,cache,lazy:true});
@@ -125,6 +126,28 @@ async function createEncryptedDiary(session,authentication,startupProfile) {
     void thumbnailCache?.then(store=>store?.close());
     cleanup=clearDevice(liveSession,{all:logout}).catch(()=>{});return cleanup;
   };
+  let pairStarted=false;
+  const startHddPair=async()=>{
+    if(pairStarted||!location.hash.startsWith('#hdd-photo-sync='))return;
+    pairStarted=true;
+    const indicator=document.getElementById('diary-preparation-status');
+    const progress=(text)=>{if(indicator){indicator.hidden=false;indicator.textContent=text;}};
+    try {
+      const pair=readHddPair(location.hash);
+      if(!pair)throw new Error('日記写真の登録情報を確認できません。');
+      if(!session.isGlobalOwner)throw new Error('日記の全体オーナーでログインしてください。');
+      if(!initial.rollout.hddPhotoSync)throw new Error('日記写真の同期は利用できません。');
+      if(!window.confirm(`T-Cloud HDD版で表示した確認コード ${await pairingCode(pair)} を照合し、日記写真の同期を許可しますか？`))return;
+      progress('HDD用の日記写真の一覧を準備しています。');
+      await prepareHddPair({client,session,pair,request:nativeApi,
+        select:householdId=>api('/households/select',{method:'POST',body:{householdId}}),
+        progress:(done,total)=>progress(`HDD用の日記写真の一覧を準備中 ${done} / ${total} 件`)});
+      history.replaceState(history.state,'',location.pathname+location.search);
+      progress('日記写真の登録が完了しました。T-Cloud HDD版に戻ってください。');
+    } catch(error) {
+      progress('日記写真の登録を完了できませんでした。T-Cloud HDD版から登録を開き直してください。');
+    }
+  };
   return {
     api:async(path,init)=>{
       try{return Response.json(await api(path,init));}
@@ -140,8 +163,83 @@ async function createEncryptedDiary(session,authentication,startupProfile) {
     },fetch:async(...args)=>{try{const response=await media.fetch(...args);if(response.status===401||client.closed)expire();return response;}catch(error){if(error.status===401||client.closed)expire();throw error;}},readPhoto:async(...args)=>{try{return await media.read(...args);}catch(error){if(error.status===401||client.closed)expire();throw error;}},
     prefetchPhoto:async(...args)=>{try{await media.prefetch(...args);}catch(error){if(error.status===401||client.closed)expire();throw error;}},
     isPhotoCached:(...args)=>media.isPhotoCached(...args),
-    presented:()=>releaseFirstView(),
+    presented:()=>{releaseFirstView();void startHddPair();},
     get storage(){return navigation.storage;},get history(){return navigation.history;},tagRoute:tag=>navigation.tagRoute(tag),tagValue:segment=>navigation.tagValue(segment),flush:()=>navigation.flush(),
     lock
   };
+}
+
+const households = ["tanaka-household","chiharu-household"];
+const requestedPair = /^#hdd-photo-sync=([a-zA-Z0-9_-]{1,2400})$/;
+
+function readHddPair(hash) {
+  const request = requestedPair.exec(hash);
+  if (!request) return null;
+  const value = JSON.parse(new TextDecoder().decode(unb64(request[1],2400)));
+  if (!/^[a-f0-9]{32}$/.test(value?.id) || !Number.isSafeInteger(value.issued)
+      || Math.abs(Date.now()-value.issued)>15*60_000
+      || value.publicKey?.kty!=="EC" || value.publicKey.crv!=="P-256"
+      || value.encryptionKey?.kty!=="RSA" || unb64(value.encryptionKey.n,512).length!==384
+      || value.encryptionKey.e!=="AQAB") throw new Error("InvalidHddPair");
+  return value;
+}
+
+async function pairingCode(pair) {
+  const message=new TextEncoder().encode([pair.id,pair.publicKey.x,pair.publicKey.y,pair.encryptionKey.n].join("\n"));
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256",message)).subarray(0,4)]
+    .map(byte=>byte.toString(16).padStart(2,"0")).join("").toUpperCase();
+}
+
+async function writeHddPhotoIndex(client, request, row, entry) {
+  const seed = client.photoSeeds.get(row.household);
+  if (!seed || !row.photoIds.length || row.state!=="published") return;
+  const envelope=await sealPhotoIndex(seed,row,entry);
+  const query=new URLSearchParams({household:row.household,id:row.id,rev:String(row.revision)});
+  for(let attempt=0;;attempt++){
+    try {
+      await request(`/hdd-photos/index?${query}`,{method:"POST",body:{epoch:row.epoch,envelope}});
+      return;
+    } catch(error){
+      if(attempt>=2||(error.status&&error.status<500))throw error;
+      await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+    }
+  }
+}
+
+async function prepareHddPair({client, session, pair, request, select, progress}) {
+  if (!session.isGlobalOwner) throw new Error("日記の全体オーナーでログインしてください。");
+  const initial = client.household;
+  const encryptionKey=await crypto.subtle.importKey("jwk", pair.encryptionKey,
+    {name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
+  const keys=[];
+  for (const household of households) {
+    const epoch=client.directory.epochs[`${household}:published`];
+    const seed=client.photoSeeds.get(household);
+    if (!seed || !Number.isSafeInteger(epoch)) throw new Error("日記の写真鍵を確認できません。");
+    keys.push({household,epoch,wrapped:await wrapPhotoIndexKey(seed,household,epoch,encryptionKey)});
+  }
+  // Register while the fresh passkey verification is still current. Only
+  // records whose photo indexes are ready can be served to the device.
+  await request("/hdd-photos/register",{method:"POST",body:{id:pair.id,publicKey:pair.publicKey,keys}});
+  try {
+    for (const household of households) {
+      if (client.household!==household) await select(household);
+      await client.sync();
+      const entries=[...client.records.values()].filter(record=>record.row.state==="published"&&record.row.photoIds.length);
+      let next=0, completed=0;
+      await Promise.allSettled(Array.from({length:Math.min(4,entries.length)},async()=>{
+        while(next<entries.length) {
+          const {row}=entries[next++];
+          const entry=await client.hydrate(row.id);
+          await writeHddPhotoIndex(client,request,row,entry);
+          progress(++completed,entries.length);
+        }
+      })).then(results=>{
+        const failed=results.find(result=>result.status==="rejected");
+        if(failed)throw failed.reason;
+      });
+    }
+  } finally {
+    if (client.household!==initial&&!client.closed) await select(initial);
+  }
 }

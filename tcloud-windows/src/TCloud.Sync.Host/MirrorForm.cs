@@ -10,6 +10,8 @@ internal sealed class MirrorForm : Form
     private readonly Button choose = new() { Text = "外付けドライブを選ぶ", Width = 364, Height = 34 };
     private readonly Button enroll = new() { Text = "パスキーでログイン", Width = 364, Height = 44, Enabled = false };
     private readonly Button history = new() { Text = "同期履歴", Width = 364, Height = 36, Enabled = false };
+    private readonly Button setupDiary = new() { Text = "日記写真を登録", Width = 364, Height = 32, Enabled = false };
+    private readonly Label diaryStatus = new() { Width = 364, Height = 38 };
     private readonly Button check = new() { Text = "今すぐ照合", Width = 174, Height = 34, Enabled = false };
     private readonly Button open = new() { Text = "HDDを開く", Width = 174, Height = 34, Enabled = false };
     private readonly Label status = new() { Width = 364, Height = 95, Text = "外付けNTFSドライブを選択してください。" };
@@ -18,6 +20,11 @@ internal sealed class MirrorForm : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 60_000 };
     private readonly CancellationTokenSource life = new();
     private readonly NotifyIcon tray;
+    private readonly string diaryRegistrationPath;
+    private Task diaryRefresh=Task.CompletedTask;
+    private CancellationTokenSource? diaryCancellation;
+    private bool diaryPairing;
+    private bool changingDrive;
     private string? staging;
     private string? destination;
     private WindowsMirrorWorkspace? currentWorkspace;
@@ -28,20 +35,21 @@ internal sealed class MirrorForm : Form
     public MirrorForm(string data, bool background, bool preview = false)
     {
         registrationFile = new WindowsDeviceRegistrationFile(Path.Combine(data, "device.dat"));
+        diaryRegistrationPath=Path.Combine(data,"diary-photo-device.json");
         Text = "T-Cloud HDD閲覧専用同期";
-        ClientSize = new(500, 570);
+        ClientSize = new(500, 650);
         MinimumSize = MaximumSize = Size;
         StartPosition = FormStartPosition.CenterScreen;
         Font = new("Yu Gothic UI", 10);
         BackColor = Color.FromArgb(244, 246, 243);
         ForeColor = Color.FromArgb(41, 56, 49);
-        var card = new FlowLayoutPanel { Location = new(30, 26), Size = new(440, 515), Padding = new(36, 24, 36, 24),
+        var card = new FlowLayoutPanel { Location = new(30, 26), Size = new(440, 595), Padding = new(36, 24, 36, 24),
             BackColor = Color.White, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         var inline = new FlowLayoutPanel { Width = 364, Height = 40, Margin = new(0), WrapContents = false };
         inline.Controls.AddRange([check, open]);
         card.Controls.AddRange([new Label { Text = "T-Cloud", Width = 364, Height = 48, Font = new(Font.FontFamily, 20, FontStyle.Bold) },
             new Label { Text = "パスキーを使ってログインしてください。", Width = 364, Height = 32 },
-            enroll, choose, selected, progress, status, inline, history]);
+            enroll, choose, selected, progress, status, inline, history, setupDiary, diaryStatus]);
         Controls.Add(card);
         enroll.BackColor = Color.FromArgb(87, 114, 99);
         enroll.ForeColor = Color.White;
@@ -53,7 +61,19 @@ internal sealed class MirrorForm : Form
         menu.Items.Add("終了", null, (_, _) => { exit = true; Close(); });
         tray = new NotifyIcon { Visible = !preview, Text = "T-Cloud HDD閲覧専用同期", Icon = SystemIcons.Application, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => ShowStatus();
-        choose.Click += async (_, _) => { Choose(); if (registrationFile.Exists) await RefreshAsync(); };
+        choose.Click += async (_, _) =>
+        {
+            if (changingDrive||diaryPairing||busy) return;
+            changingDrive=true;
+            try
+            {
+                diaryCancellation?.Cancel();
+                await diaryRefresh;
+                Choose();
+            }
+            finally { changingDrive=false; }
+            if (registrationFile.Exists) await RefreshAsync();
+        };
         enroll.Click += async (_, _) => await EnrollAsync();
         check.Click += async (_, _) => await RefreshAsync();
         open.Click += (_, _) =>
@@ -61,6 +81,7 @@ internal sealed class MirrorForm : Form
             if (destination is not null) Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
         };
         history.Click += async (_, _) => await ShowHistoryAsync();
+        setupDiary.Click += async (_, _) => await BeginDiaryAsync();
         timer.Tick += async (_, _) => await RefreshAsync();
         Shown += async (_, _) =>
         {
@@ -84,7 +105,8 @@ internal sealed class MirrorForm : Form
     internal void VerifyPreviewLayout()
     {
         var row = check.Parent!;
-        if (check.Bottom > row.ClientSize.Height || open.Bottom > row.ClientSize.Height || open.Right > row.ClientSize.Width || history.Bottom > history.Parent!.ClientSize.Height)
+        if (check.Bottom > row.ClientSize.Height || open.Bottom > row.ClientSize.Height || open.Right > row.ClientSize.Width
+            || diaryStatus.Bottom > diaryStatus.Parent!.ClientSize.Height)
             throw new InvalidOperationException("HDD同期操作が表示領域からはみ出しています。");
     }
 
@@ -133,6 +155,7 @@ internal sealed class MirrorForm : Form
                 var newStage = WindowsMirrorWorkspace.CreateStaging(mount);
                 currentWorkspace = null;
                 history.Enabled = false;
+                setupDiary.Enabled = false;
                 registrationFile.Save(previous with { Destination = newStage,
                     Volume = VolumeInspector.ValidateDestination(newStage, []), RootFileId = null });
                 destination = null;
@@ -171,31 +194,93 @@ internal sealed class MirrorForm : Form
 
     private async Task RefreshAsync()
     {
-        if (busy || !registrationFile.Exists) return;
+        if (busy || changingDrive || !registrationFile.Exists) return;
         busy = true;
         check.Enabled = false;
+        WindowsMirrorWorkspace? openedWorkspace=null;
         var report = new Progress<WindowsMirrorProgress>(p => UpdateProgress(p, "原本を照合しています。"));
         try
         {
             var result = await Task.Run(async () =>
             {
                 var registration = registrationFile.Load();
-                var workspace = new WindowsMirrorWorkspace(registration);
+                var workspace = openedWorkspace = new WindowsMirrorWorkspace(registration);
                 var synced = await SyncWorkspaceAsync(registration, workspace, report, life.Token);
                 if (!workspace.Published && synced.Unavailable == 0 && synced.Complete == synced.Total)
                     await workspace.PublishAsync(life.Token);
                 return (Workspace: workspace, Progress: synced);
             }, life.Token);
             var disk = result.Workspace;
-            currentWorkspace = disk.Published ? disk : null;
-            destination = disk.Published ? disk.Target : null;
-            selected.Text = "保存先 " + Path.GetPathRoot(disk.Target);
-            open.Enabled = disk.Published;
-            history.Enabled = disk.Published && !historyOpen;
+            UpdateWorkspace(disk);
             UpdateProgress(result.Progress, disk.Published ? "照合が完了しました。" : "原本を準備しています。");
         }
-        catch (Exception error) when (Expected(error)) { status.Text = SafeMessage(error); }
+        catch (Exception error) when (Expected(error))
+        {
+            status.Text = SafeMessage(error);
+            if(openedWorkspace is {Published:true} published) UpdateWorkspace(published);
+        }
         finally { busy = false; check.Enabled = true; }
+    }
+
+    private void UpdateWorkspace(WindowsMirrorWorkspace disk)
+    {
+        currentWorkspace = disk.Published ? disk : null;
+        destination = disk.Published ? disk.Target : null;
+        selected.Text = "保存先 " + Path.GetPathRoot(disk.Target);
+        open.Enabled = disk.Published;
+        history.Enabled = disk.Published && !historyOpen;
+        setupDiary.Enabled = disk.Published && !diaryPairing;
+        if (disk.Published) StartDiaryRefresh(disk);
+    }
+
+    private async Task BeginDiaryAsync()
+    {
+        if (currentWorkspace is null || diaryPairing || changingDrive || !setupDiary.Enabled) return;
+        diaryPairing=true;
+        setupDiary.Enabled = false;
+        try
+        {
+            diaryCancellation?.Cancel();
+            await diaryRefresh;
+            var pair=await WindowsDiaryPhotoClient.BeginAsync(diaryRegistrationPath,life.Token);
+            diaryStatus.Text="日記写真の確認コード "+pair.Code;
+            Process.Start(new ProcessStartInfo(pair.Address.AbsoluteUri) {UseShellExecute=true});
+        }
+        catch (Exception error) when (Expected(error)) { diaryStatus.Text=SafeMessage(error); }
+        finally { diaryPairing=false; setupDiary.Enabled=currentWorkspace is not null; }
+    }
+
+    private void StartDiaryRefresh(WindowsMirrorWorkspace workspace)
+    {
+        if (diaryPairing || changingDrive || !diaryRefresh.IsCompleted || !File.Exists(diaryRegistrationPath)) return;
+        diaryCancellation?.Dispose();
+        diaryCancellation=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+        diaryRefresh=RefreshDiaryAsync(workspace,diaryCancellation.Token);
+    }
+
+    private async Task RefreshDiaryAsync(WindowsMirrorWorkspace workspace,CancellationToken token)
+    {
+        try
+        {
+            var registration=await WindowsDiaryPhotoClient.LoadAsync(diaryRegistrationPath,token);
+            if (registration is null) return;
+            if (registration.Approved) diaryStatus.Text="日記写真の差分を確認しています。";
+            var progress=new Progress<int>(count=>diaryStatus.Text=$"日記写真を照合中 {count:N0} 件");
+            var count=await Task.Run(async()=>{
+                using var client=new WindowsDiaryPhotoClient(registration);
+                return await new WindowsDiaryPhotoMirror(workspace).SyncAsync(client,token,progress);
+            },token);
+            if (!registration.Approved) await WindowsDiaryPhotoClient.MarkApprovedAsync(diaryRegistrationPath,registration,token);
+            diaryStatus.Text=count==0?"日記写真の照合が完了しました。":$"日記写真の変更 {count:N0} 件を照合しました。";
+            setupDiary.Text="日記写真の登録を更新";
+        }
+        catch (HttpRequestException error) when (error.StatusCode==System.Net.HttpStatusCode.Forbidden)
+        {
+            if (!diaryStatus.Text.StartsWith("日記写真の確認コード ",StringComparison.Ordinal))
+                diaryStatus.Text="日記写真の登録・認可の確認を待っています。";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (Expected(error)) { diaryStatus.Text=SafeMessage(error); }
     }
 
     private async Task ShowHistoryAsync()
@@ -244,7 +329,7 @@ internal sealed class MirrorForm : Form
         var catalog = new LocalSyncCatalog(Path.Combine(workspace.Work, "catalog.json"), anchor);
         var synchronizer = new WindowsCatalogSynchronizer(new WindowsCatalogClient(device), catalog);
         var engine = new WindowsMirrorEngine(workspace.Work, () => workspace.Target, workspace.Verify, device, synchronizer, key,
-            WindowsMirrorWorkspace.ProtectNew);
+            WindowsMirrorWorkspace.ProtectNew, WindowsDiaryPhotoMirror.OwnsRoot(workspace) ? "日記" : null);
         return await engine.SyncAsync(report, token);
     }
 
