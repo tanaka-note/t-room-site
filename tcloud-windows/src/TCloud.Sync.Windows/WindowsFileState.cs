@@ -9,6 +9,11 @@ public sealed record WindowsFileState(long Id,long Usn,long Size,long LastWriteT
     public static WindowsFileState Read(string path)
     {
         using var handle=CreateFile(path,0x80,7,0,3,0x02200000,0);
+        return Read(handle);
+    }
+
+    internal static WindowsFileState Read(SafeFileHandle handle)
+    {
         if(handle.IsInvalid||!GetFileInformationByHandle(handle,out var info))throw new Win32Exception(Marshal.GetLastWin32Error());
         // Never upload an external hard link as if it were an isolated original.
         if(info.Links!=1)throw new IOException("複数のハードリンクがあるファイルは同期しません。");

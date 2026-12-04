@@ -80,7 +80,7 @@ if (args.Contains("--compatibility-probe"))
     return 0;
 }
 
-if (args.Contains("--mirror-probe")) { await WindowsMirrorTests.ReadOnlyRoundTrip(); Console.WriteLine("PASS read-only HDD mirror"); return 0; }
+if (args.Contains("--mirror-probe")) { await WindowsMirrorTests.ReadOnlyRoundTrip(); await WindowsMirrorTests.MoveRetainedSeed(); Console.WriteLine("PASS read-only HDD mirror"); return 0; }
 
 var tests = new List<(string Name, Func<Task> Run)>
 {
@@ -121,6 +121,7 @@ if (args.Contains("--native"))
     tests.Add(("retained plaintext originals resist dehydration and remain editable without the provider", NativeOfflineOriginal));
     tests.Add(("real Windows deletion requests can be rejected without losing the file", NativeDeleteVeto));
     tests.Add(("application file replacement retains its saved body after Cloud Files conversion", NativeReplacementConversion));
+    tests.Add(("a verified legacy original moves as the same ordinary NTFS file", WindowsMirrorTests.MoveRetainedSeed));
     tests.Add(("complete namespace registration allows a fresh local save to enter sync management", NativeSavedBodyConversion));
     tests.Add(("persisted Windows RSA keys decrypt but cannot export private material or sign", NativePrivateKey));
     tests.Add(("DPAPI session protection rejects modified cookies and another session binding", NativeAccountProtection));

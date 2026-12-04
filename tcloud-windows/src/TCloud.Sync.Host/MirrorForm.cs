@@ -23,9 +23,11 @@ internal sealed class MirrorForm : Form
     private string? destination;
     private bool busy;
     private bool exit;
+    private bool moveLegacyRequested;
 
-    public MirrorForm(string data, bool background, bool preview = false)
+    public MirrorForm(string data, bool background, bool preview = false, bool moveLegacy=false)
     {
+        moveLegacyRequested = moveLegacy;
         registrationFile = new WindowsDeviceRegistrationFile(Path.Combine(data, "device.dat"));
         Text = "T-Cloud HDD閲覧専用同期";
         ClientSize = new(500, 570);
@@ -130,6 +132,7 @@ internal sealed class MirrorForm : Form
                 if (MessageBox.Show(this, "選択したドライブを同期先へ変更します。前のドライブにある原本は保管されます。",
                     Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
                 var newStage = WindowsMirrorWorkspace.CreateStaging(mount);
+                moveLegacyRequested = false;
                 registrationFile.Save(previous with { Destination = newStage,
                     Volume = VolumeInspector.ValidateDestination(newStage, []), RootFileId = null });
                 destination = null;
@@ -171,21 +174,25 @@ internal sealed class MirrorForm : Form
         if (busy || !registrationFile.Exists) return;
         busy = true;
         publish.Enabled = check.Enabled = false;
-        var report = new Progress<WindowsMirrorProgress>(p => UpdateProgress(p, "原本を照合しています。"));
+        var moving = moveLegacyRequested;
+        var report = new Progress<WindowsMirrorProgress>(p => UpdateProgress(p,
+            moving ? "照合済みの原本を移動しています。" : "原本を照合しています。"));
         try
         {
             var result = await Task.Run(async () =>
             {
                 var registration = registrationFile.Load();
                 var workspace = new WindowsMirrorWorkspace(registration);
+                moving = !workspace.Published && (moveLegacyRequested || workspace.MovingLegacy);
                 if (workspace.PublicationPending && !workspace.Published) return (Workspace: workspace, Progress: (WindowsMirrorProgress?)null);
-                var synced = await SyncWorkspaceAsync(registration, workspace, report, life.Token);
+                var synced = await SyncWorkspaceAsync(registration, workspace, report, life.Token, moveLegacyRequested);
                 return (Workspace: workspace, Progress: (WindowsMirrorProgress?)synced);
             }, life.Token);
             var disk = result.Workspace;
             destination = disk.Published ? disk.Target : null;
             selected.Text = "保存先 " + Path.GetPathRoot(disk.Target);
             open.Enabled = disk.Published;
+            if (disk.MovingLegacy) moveLegacyRequested = false;
             if (result.Progress is {} count)
             {
                 publish.Enabled = !disk.Published && count.Unavailable == 0 && count.Complete == count.Total;
@@ -240,7 +247,7 @@ internal sealed class MirrorForm : Form
     }
 
     private static async Task<WindowsMirrorProgress> SyncWorkspaceAsync(WindowsDeviceRegistration registration, WindowsMirrorWorkspace workspace,
-        IProgress<WindowsMirrorProgress> report, CancellationToken token)
+        IProgress<WindowsMirrorProgress> report, CancellationToken token, bool moveLegacy = false)
     {
         using var transport = WindowsDeviceClient.CreateTransport();
         using var device = new WindowsDeviceClient(transport, registration);
@@ -250,7 +257,23 @@ internal sealed class MirrorForm : Form
         var synchronizer = new WindowsCatalogSynchronizer(new WindowsCatalogClient(device), catalog);
         var engine = new WindowsMirrorEngine(workspace.Work, () => workspace.Target, workspace.Verify, device, synchronizer, key,
             WindowsMirrorWorkspace.ProtectNew);
-        var legacy = workspace.Published ? null : await ReadLegacyAsync(token);
+        LocalSyncSnapshot? legacy = null;
+        if (!workspace.Published)
+        {
+            if (moveLegacy && !workspace.MovingLegacy)
+            {
+                var old = WindowsDeviceRegistrationFile.ForCurrentUser().Load();
+                if (old.MirrorReadOnly || !workspace.UsesLegacyVolume(old.Volume))
+                    throw new IOException("移動元となる旧版の同期フォルダを確認できません。");
+                if (await ReadLegacyAsync(token) is null)
+                    throw new IOException("旧版の保存記録を確認できません。");
+                _ = await device.ReadKeysAsync(token);
+                await synchronizer.RefreshAsync(token);
+                await StopLegacyAsync(registration, token);
+                await workspace.EnableLegacyMovesAsync(token);
+            }
+            legacy = await ReadLegacyAsync(token);
+        }
         return await engine.SyncAsync((id, version, size, cancellation) =>
             workspace.CopySeedAsync(legacy, id, version, size, cancellation), report, token);
     }

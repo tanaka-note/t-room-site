@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text.Json;
 using TCloud.Sync.Windows;
@@ -100,6 +101,62 @@ internal static class WindowsMirrorTests
             WindowsDeviceKey.Delete(signer);
             // The entire generated path is this test's private fixture.
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    public static async Task MoveRetainedSeed()
+    {
+        var outer = Path.Combine(Path.GetTempPath(), "tcloud-mirror-move-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(outer, "legacy");
+        var source = Path.Combine(directory, "old.bin");
+        var destination = Path.Combine(outer, "new.bin");
+        Directory.CreateDirectory(directory);
+        CloudFilesRootRegistration? mounted = null;
+        try
+        {
+            var registration = new WindowsDeviceRegistration(1, Guid.NewGuid().ToString("N"),
+                RandomNumberGenerator.GetHexString(64), RandomNumberGenerator.GetHexString(64), RandomNumberGenerator.GetHexString(64),
+                directory, VolumeInspector.ValidateDestination(directory, []));
+            mounted = CloudFilesRootRegistration.Attach(registration, [], initialize: true);
+            var bytes = RandomNumberGenerator.GetBytes(768 * 1024);
+            var expected = Convert.ToHexString(SHA256.HashData(bytes));
+            using (var provider = new CloudFilesProvider(mounted, (_, _, _) =>
+                Task.FromResult<Stream>(new MemoryStream(bytes, writable: false))))
+            {
+                provider.Add("old.bin", bytes.Length, expected);
+                await provider.HydrateAsync("old.bin");
+                Check((CloudFilesLocalStorage.PlaceholderState(source) & 1) != 0, "the fixture starts with a real Cloud Files placeholder");
+            }
+            var before = WindowsFileState.Read(source);
+            var checkpoint = false;
+            Task Save(CancellationToken _) { checkpoint = true; return Task.CompletedTask; }
+            var mismatch = await WindowsMirrorSeed.MoveAsync(source, destination, bytes.Length, new string('0', 64), Save, null, default);
+            Check(mismatch is null && File.Exists(source) && !File.Exists(destination) && !checkpoint, "wrong content stays in the old folder");
+            await Throws<IOException>(async () =>
+            {
+                await WindowsMirrorSeed.MoveAsync(source, destination, bytes.Length, expected,
+                    _ => throw new IOException("synthetic checkpoint interruption"), null, default);
+            });
+            Check(File.Exists(source) && !File.Exists(destination), "an interrupted checkpoint does not rename the source");
+            var migrated = await WindowsMirrorSeed.MoveAsync(source, destination, bytes.Length, expected, Save,
+                path =>
+                {
+                    Check(checkpoint, "the checkpoint precedes placement");
+                    var file = new FileInfo(path);
+                    file.SetAccessControl(file.GetAccessControl());
+                }, default);
+            Check(migrated?.PersistedPath == destination && !File.Exists(source) && WindowsFileState.Read(destination).Id == before.Id,
+                "an adopted original is the same NTFS file at its new path");
+            Check((File.GetAttributes(destination) & FileAttributes.ReparsePoint) == 0 && File.ReadAllBytes(destination).SequenceEqual(bytes),
+                "the moved original is an ordinary file with the same bytes");
+        }
+        finally
+        {
+            mounted?.UnregisterPreservingOriginals();
+            if (File.Exists(source)) File.Delete(source);
+            if (File.Exists(destination)) File.Delete(destination);
+            Directory.Delete(directory);
+            Directory.Delete(outer);
         }
     }
 

@@ -18,10 +18,13 @@ public sealed class WindowsMirrorWorkspace
     private readonly string root;
     private readonly string workspace;
     private string PublishPath => Path.Combine(Work, "publish.json");
+    private string MoveModePath => Path.Combine(Work, "move-legacy.json");
+
     public string Staging { get; }
     public string Work { get; }
     public bool Published { get; private set; }
     public bool PublicationPending => File.Exists(PublishPath);
+    public bool MovingLegacy => File.Exists(MoveModePath);
     public string Target => Published ? root : Staging;
 
     public static string CreateStaging(string mount)
@@ -139,17 +142,27 @@ public sealed class WindowsMirrorWorkspace
         File.Delete(PublishPath);
     }
 
+    public bool UsesLegacyVolume(VolumeBinding legacy) =>
+        volume.GuidPath.Equals(legacy.GuidPath, StringComparison.OrdinalIgnoreCase) &&
+        legacy.SerialNumber == volume.SerialNumber && legacy.RelativeRoot.Equals("T-Cloud", StringComparison.OrdinalIgnoreCase);
+
+    public async Task EnableLegacyMovesAsync(CancellationToken token)
+    {
+        Verify();
+        await WindowsAtomicState.SaveAsync(MoveModePath, true, token);
+    }
+
     public async Task<VerifiedOriginal?> CopySeedAsync(LocalSyncSnapshot? legacy, long id, string version, long size, CancellationToken token)
     {
-        if (legacy is null || !volume.GuidPath.Equals(legacy.Volume.GuidPath, StringComparison.OrdinalIgnoreCase) || legacy.Volume.SerialNumber != volume.SerialNumber)
+        if (legacy is null || !UsesLegacyVolume(legacy.Volume))
             return null;
         var old = legacy.Originals.FirstOrDefault(o => o.Id == id);
         if (old is not { Complete: true, Deleted: false, Sha256: not null }
             || old.ContentVersion != version || old.SizeBytes != size) return null;
         Verify();
-        if (legacy.Volume.RelativeRoot != "T-Cloud") return null;
         var legacyRoot = LocalPaths.ResolveUnderRoot(root, legacy.Volume.RelativeRoot);
         var input = LocalPaths.ResolveUnderRoot(legacyRoot, old.RelativePath);
+        if (MovingLegacy) return await RecoverOrMoveSeedAsync(input, id, version, size, old.Sha256, token);
         if (!File.Exists(input) || new FileInfo(input).LinkTarget is not null || (CloudFilesLocalStorage.PlaceholderState(input) & 0x30) != 0)
             return null;
 
@@ -186,6 +199,38 @@ public sealed class WindowsMirrorWorkspace
             if (!ready && File.Exists(output)) File.Delete(output);
         }
     }
+
+    private async Task<VerifiedOriginal?> RecoverOrMoveSeedAsync(string input, long id, string version, long size, string sha256, CancellationToken token)
+    {
+        var checkpoint = WindowsMirrorSeed.Checkpoint(Work, id);
+        var pending = await WindowsAtomicState.LoadAsync<PendingSeed>(checkpoint, token);
+        if (pending?.Id == id && pending.Version == version && pending.Size == size && pending.Sha256 == sha256)
+        {
+            var saved = WindowsMirrorEngine.Under(Work, pending.Name);
+            if (File.Exists(saved))
+            {
+                await using var reader = new FileStream(saved, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                if (reader.Length != size || !Convert.ToHexString(await SHA256.HashDataAsync(reader, token))
+                    .Equals(sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("中断した移行の原本を照合できません。移動済みの原本は保持されています。");
+                return new(Stream.Null, sha256, saved);
+            }
+        }
+        if (!File.Exists(input) || new FileInfo(input).LinkTarget is not null || (CloudFilesLocalStorage.PlaceholderState(input) & 0x30) != 0)
+            return null;
+
+        var name = Guid.NewGuid().ToString("N") + WindowsMirrorSeed.Suffix;
+        var destination = WindowsMirrorEngine.Under(Work, name);
+        return await WindowsMirrorSeed.MoveAsync(input, destination, size, sha256, async cancellation =>
+        {
+            Verify();
+            await WindowsAtomicState.SaveAsync(checkpoint, new PendingSeed(id, version, size, sha256, name), cancellation);
+            Verify();
+        }, path => ProtectNew(path, false), token);
+    }
+
+    private sealed record PendingSeed(long Id, string Version, long Size, string Sha256, string Name);
 
     private static FileStream? TryOpen(string path)
     {
