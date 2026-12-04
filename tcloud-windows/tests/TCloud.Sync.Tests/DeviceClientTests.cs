@@ -109,11 +109,37 @@ internal static class DeviceClientTests
         }
         finally {WindowsDeviceKey.Delete(key);Directory.Delete(directory,true);}
     }
+    public static async Task TokenClockSkew()
+    {
+        var key=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        WindowsDeviceKey.Create(key);
+        try
+        {
+            var registration=new WindowsDeviceRegistration(1,Guid.NewGuid().ToString("N"),new string('a',64),
+                key,new string('b',64),Path.GetTempPath(),new("fixture",1,"saved"),MirrorReadOnly:true);
+            using var handler=new DeviceHandler(registration){TokenServerOffsetSeconds=10};
+            using var transport=new HttpClient(handler);
+            using(var client=new WindowsDeviceClient(transport,registration))
+            {
+                var start=await new WindowsCatalogClient(client).StartAsync();
+                Check(start.Cursor==91,"a 15-minute grant remains valid when the server clock is ahead");
+            }
+            handler.TokenLifetimeSeconds=910;
+            using(var overlong=new WindowsDeviceClient(transport,registration))
+                await ThrowsAsync<CryptographicException>(async()=>{await new WindowsCatalogClient(overlong).StartAsync();});
+            handler.TokenServerOffsetSeconds=null;
+            using(var missingDate=new WindowsDeviceClient(transport,registration))
+                await ThrowsAsync<CryptographicException>(async()=>{await new WindowsCatalogClient(missingDate).StartAsync();});
+        }
+        finally {WindowsDeviceKey.Delete(key);}
+    }
     internal sealed class DeviceHandler(WindowsDeviceRegistration registration):HttpMessageHandler
     {
         public int Proofs; public bool ExpireNext;public bool Unavailable;public bool Revoked;public bool WrongScope;public bool BadCursor;public bool ResetCatalog;public bool InitialIncomplete;
         private WindowsDeviceChallenge? challenge;
         public Func<HttpRequestMessage,HttpResponseMessage?>? Data;
+        public int? TokenServerOffsetSeconds;
+        public int TokenLifetimeSeconds=900;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
         {
             Check(request.RequestUri!.AbsoluteUri.StartsWith(WindowsDeviceClient.BaseUrl,StringComparison.Ordinal),"fixed destination");
@@ -141,8 +167,11 @@ internal static class DeviceClientTests
                 Check(verifier.VerifyData(WindowsDeviceKey.ChallengeMessage(challenge!,DateTimeOffset.UtcNow),signature,
                     HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation),"server independently verifies device signature");
                 challenge=null;Interlocked.Increment(ref Proofs);
-                return Response(HttpStatusCode.OK,new {deviceId=registration.DeviceId,scopeHash=registration.ScopeHash,
-                    accessToken=Encode(RandomNumberGenerator.GetBytes(32)),expiresAt=DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds()});
+                var serverTime=DateTimeOffset.UtcNow.AddSeconds(TokenServerOffsetSeconds??0);
+                var response=Response(HttpStatusCode.OK,new {deviceId=registration.DeviceId,scopeHash=registration.ScopeHash,
+                    accessToken=Encode(RandomNumberGenerator.GetBytes(32)),expiresAt=serverTime.ToUnixTimeSeconds()+TokenLifetimeSeconds});
+                if(TokenServerOffsetSeconds.HasValue)response.Headers.Date=serverTime;
+                return response;
             }
             Check(request.Headers.Authorization?.Scheme=="Bearer","data request uses Windows access token");
             if(ExpireNext){ExpireNext=false;return Response(HttpStatusCode.Unauthorized,new {code="access_expired"});}

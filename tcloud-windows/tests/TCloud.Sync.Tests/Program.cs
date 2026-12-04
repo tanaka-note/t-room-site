@@ -127,6 +127,7 @@ if (args.Contains("--native"))
     tests.Add(("DPAPI session protection rejects modified cookies and another session binding", NativeAccountProtection));
     tests.Add(("persistent device signatures interoperate without exporting private keys or reusing cookie protection", NativeDeviceKey));
     tests.Add(("PC-protected registration resumes and renews without a Web cookie or another passkey", DeviceClientTests.PersistentDevice));
+    tests.Add(("The token lifetime stays bounded when the server clock is ahead", DeviceClientTests.TokenClockSkew));
     tests.Add(("HTTP/2 original reads share a two-body limit across background and foreground work",DeviceClientTests.ContentBound));
     tests.Add(("local upload snapshots reject saves made during the copy and isolate later edits", LocalSnapshotTests.Capture));
     tests.Add(("persistent sync roots resume only their owner and unlink without deleting originals", RootRegistrationTests.Persistence));
