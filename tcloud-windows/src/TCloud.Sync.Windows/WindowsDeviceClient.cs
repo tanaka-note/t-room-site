@@ -12,6 +12,7 @@ public sealed class WindowsDeviceRegistrationIncompleteException() : InvalidOper
 /// <summary>Windows-only automatic proof renewal; never renews a Web passkey session.</summary>
 public sealed class WindowsDeviceClient : IDisposable
 {
+    private const int MaxAccessLifetimeSeconds = 900;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public const string BaseUrl = WindowsPasskey.Origin + "/cloud/api/windows-sync/";
     private readonly HttpClient client;
@@ -106,13 +107,13 @@ public sealed class WindowsDeviceClient : IDisposable
             if (value.DeviceId!=registration.DeviceId || value.ScopeHash!=registration.ScopeHash) throw new CryptographicException("端末認可の対象が一致しません。");
             var signature=WindowsDeviceKey.SignChallenge(registration.SigningKeyId,value,DateTimeOffset.UtcNow);
             var proof=new { deviceId=value.DeviceId,challengeId=value.ChallengeId,nonce=value.Nonce,signature=Encode(signature) };
-            var granted=await PostJsonAsync(client,"token",proof,token);
-            SetAccess(granted);
+            var (granted,serverDate)=await PostJsonResponseAsync(client,"token",proof,token);
+            SetAccess(granted,serverDate);
         }
         finally { renewal.Release(); }
     }
 
-    private void SetAccess(JsonElement granted)
+    private void SetAccess(JsonElement granted, DateTimeOffset? serverDate)
     {
         ObjectDisposedException.ThrowIf(disposed,this);
         if (granted.GetProperty("deviceId").GetString()!=registration.DeviceId || granted.GetProperty("scopeHash").GetString()!=registration.ScopeHash)
@@ -120,16 +121,24 @@ public sealed class WindowsDeviceClient : IDisposable
         var value=granted.GetProperty("accessToken").GetString() ?? "";
         _=WindowsPasskey.Decode(value,32,32);
         var expires=granted.GetProperty("expiresAt").GetInt64();var current=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if(expires<=current || expires>current+900)throw new CryptographicException("同期の認可期限が不正です。");
-        accessToken=value;expiresAt=expires;
+        var reference=serverDate?.ToUnixTimeSeconds()??current;
+        if(expires<=current || expires<=reference || expires>reference+MaxAccessLifetimeSeconds)
+            throw new CryptographicException("同期の認可期限が不正です。");
+        // Check the server's lifetime against its own clock and never extend the locally cached grant.
+        expiresAt=Math.Min(expires,current+(expires-reference));
+        accessToken=value;
     }
 
     public static async Task<JsonElement> PostJsonAsync(HttpClient client,string route,object value,CancellationToken token)
+        => (await PostJsonResponseAsync(client,route,value,token)).Value;
+
+    private static async Task<(JsonElement Value, DateTimeOffset? Date)> PostJsonResponseAsync(
+        HttpClient client,string route,object value,CancellationToken token)
     {
         var destination=new Uri(BaseUrl+route); ValidateDestination(destination,"");
         using var request=new HttpRequestMessage(HttpMethod.Post,destination) {Content=JsonContent.Create(value)};
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
-        var result=await ReadJsonAsync(response,token);RequireSuccess(response,result);return result;
+        var result=await ReadJsonAsync(response,token);RequireSuccess(response,result);return (result,response.Headers.Date);
     }
     private static void RequireSuccess(HttpResponseMessage response,JsonElement value)
     {
