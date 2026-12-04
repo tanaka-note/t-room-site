@@ -40,7 +40,7 @@ internal static class Program
                 Console.WriteLine(JsonSerializer.Serialize(new{supported=true,volume.FileSystem,volume.DriveType,volume.AvailableBytes,destination=Path.GetFullPath(args[1]),binding.RelativeRoot}));return 0;
             }catch(Exception error)when(error is IOException or ArgumentException or System.ComponentModel.Win32Exception){Console.Error.WriteLine(error.Message);return 1;}
         }
-        if (args.Contains("--mirror")) return RunMirror(args.Contains("--background"));
+        if (args.Contains("--mirror")) return RunMirror(args.Contains("--background"), args.Contains("--move-legacy"));
         var sid=WindowsIdentity.GetCurrent().User!.Value;
         var exitEventName=@"Local\TCloud.Windows.Quit."+sid;
         if(args.SequenceEqual(new[]{"--quit"})) {
@@ -61,7 +61,7 @@ internal static class Program
         finally{mutex.ReleaseMutex();}
     }
 
-    private static int RunMirror(bool background)
+    private static int RunMirror(bool background, bool moveLegacy)
     {
         var parts = new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "TCloud Mirror" };
         var installRoot = Path.Combine(parts);
@@ -72,7 +72,7 @@ internal static class Program
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
         {
             if (background) return 1;
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "--mirror") { UseShellExecute = true, Verb = "runas" }); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, moveLegacy ? "--mirror --move-legacy" : "--mirror") { UseShellExecute = true, Verb = "runas" }); }
             catch (System.ComponentModel.Win32Exception) { return 1; }
             return 0;
         }
@@ -86,7 +86,7 @@ internal static class Program
         try
         {
             ApplicationConfiguration.Initialize();
-            using var form = new MirrorForm(Path.Combine(installRoot, "data", sid), background);
+            using var form = new MirrorForm(Path.Combine(installRoot, "data", sid), background, moveLegacy: moveLegacy);
             Application.Run(form);
             return 0;
         }

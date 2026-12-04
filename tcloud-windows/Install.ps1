@@ -1,4 +1,6 @@
-﻿param([switch]$Mirror)
+﻿param([switch]$Mirror, [switch]$MoveLegacy)
+
+if ($MoveLegacy -and -not $Mirror) { throw '-MoveLegacy requires -Mirror.' }
 
 $ErrorActionPreference = 'Stop'
 $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json
@@ -84,7 +86,8 @@ if ($Mirror) {
     $shortcut.Arguments = '--mirror'
     $shortcut.WorkingDirectory = $installDirectory
     $shortcut.Save()
-    Start-Process -FilePath $hostExe -ArgumentList '--mirror' -WindowStyle Normal
+    $launch = if ($MoveLegacy) { '--mirror --move-legacy' } else { '--mirror' }
+    Start-Process -FilePath $hostExe -ArgumentList $launch -WindowStyle Normal
     Write-Output 'T-Cloud HDD閲覧専用同期をインストールしました。'
     return
 }

@@ -186,6 +186,8 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
             var path = Under(work, ParkName(parked.Id));
             if (File.Exists(path)) { RequireOriginal(path, parked); File.Delete(path); }
         }
+        if (move.FromWork && !move.ToWork && move.From.EndsWith(WindowsMirrorSeed.Suffix, StringComparison.Ordinal))
+            File.Delete(WindowsMirrorSeed.Checkpoint(work, move.Result.Id));
         File.Delete(InProgress);
     }
 
