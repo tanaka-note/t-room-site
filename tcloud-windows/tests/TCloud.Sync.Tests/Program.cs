@@ -80,11 +80,12 @@ if (args.Contains("--compatibility-probe"))
     return 0;
 }
 
-if (args.Contains("--mirror-probe")) { await WindowsMirrorTests.ReadOnlyRoundTrip(); Console.WriteLine("PASS read-only HDD mirror"); return 0; }
+if (args.Contains("--mirror-probe")) { await WindowsMirrorTests.ReadOnlyRoundTrip(); await DiaryHddPhotoTests.RoundTrip(); Console.WriteLine("PASS read-only HDD mirror and Diary photo device"); return 0; }
 
 var tests = new List<(string Name, Func<Task> Run)>
 {
     ("read-only HDD mirror records completed downloads, moves, updates and deletions", WindowsMirrorTests.ReadOnlyRoundTrip),
+    ("Diary's read-only HDD photo device unwraps verified photos without sharing Cloud credentials", DiaryHddPhotoTests.RoundTrip),
     ("browser encryption interoperates in both directions", BrowserCrypto),
     ("file keys, metadata and folder names interoperate with the current Web vault", BrowserFilePackage),
     ("encrypted originals support pinned random reads and reuse verified chunks", EncryptedReadTests.PinnedReads),

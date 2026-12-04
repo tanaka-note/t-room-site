@@ -1,4 +1,5 @@
-import { b64,encode,validateEnvelope } from './crypto.mjs';
+import {validateServicePasskeySession} from '../../assets/passkey-session-validation.mjs';
+import { b64,encode,unb64,validateEnvelope } from './crypto.mjs';
 import { canRead } from './policy.mjs';
 import { readRollout,writeLease } from './rollout.mjs';
 import {PHOTO_PREFIX,PHOTO_OVERHEAD,photoHeader} from './photo-crypto.mjs';
@@ -163,4 +164,190 @@ export async function handleEncryptedMedia(request,env,url,path,actor,{json,read
     if(!result.meta.changes){const saved=await env.DB.prepare('SELECT status FROM diary_e2ee_media WHERE id=?').bind(id).first();if(!['ready','attached'].includes(saved?.status))fail(409,'PhotoUploadConflict');}
   }
   return json({photo:{id},metadata,epoch});
+}
+
+const base = "/api/hdd-photos";
+export const hddHouseholds = ["tanaka-household", "chiharu-household"];
+const prefix = "diary/hdd-photo-sync/v1";
+const guid = /^[0-9a-f]{32}$/;
+const photoId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const recordId = /^[1-9][0-9]{0,15}$/;
+const utf8 = new TextEncoder();
+const validId = value => typeof value === "string" && guid.test(value);
+const validHousehold = value => hddHouseholds.includes(value);
+const validInt = value => Number.isSafeInteger(value) && value > 0;
+const deviceKey = id => `${prefix}/devices/${id}`;
+const indexKey = (household, id, revision) => `${prefix}/index/${household}/${id}/${revision}`;
+
+const json = (value, status = 200) => Response.json(value, {status, headers: {"Cache-Control": "no-store"}});
+const problem = (status, code) => json({code}, status);
+
+export function hddProof(id, stamp, pathname, search) {
+  return utf8.encode(`T-ROOM Diary HDD device v1\n${id}\n${stamp}\nGET\n${pathname}${search}`);
+}
+
+async function signKey(value) {
+  if (value?.kty !== "EC" || value.crv !== "P-256" || unb64(value.x, 43).length !== 32 || unb64(value.y, 43).length !== 32)
+    throw new Error("InvalidDeviceKey");
+  return crypto.subtle.importKey("jwk", {kty:"EC", crv:"P-256", x:value.x, y:value.y},
+    {name:"ECDSA", namedCurve:"P-256"}, false, ["verify"]);
+}
+
+async function body(request, limit) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("MissingBody");
+  const chunks = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > limit) throw new Error("BodyTooLarge");
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return new Response(new Blob(chunks)).json();
+}
+
+async function htmlSession(env, session) {
+  return session?.authMethod === "passkey" && session.serviceAccountId === session.accountId
+    && await validateServicePasskeySession(session, env, "diary");
+}
+
+async function register(request, env, session) {
+  if (!session.isGlobalOwner || session.accountId !== "main-admin" || session.identityId !== "primary-admin")
+    return problem(403, "OwnerRequired");
+  const value = await body(request, 8000);
+  if (!validId(value?.id) || !Array.isArray(value.keys) || value.keys.length !== hddHouseholds.length
+      || !hddHouseholds.every(h => value.keys.some(key => key.household === h && validInt(key.epoch)
+        && unb64(key.wrapped, 512).length === 384))) return problem(400, "InvalidDevice");
+  await signKey(value.publicKey);
+  const stored = {
+    publicKey:{kty:"EC", crv:"P-256", x:value.publicKey.x, y:value.publicKey.y},
+    keys:value.keys.map(({household,epoch,wrapped})=>({household,epoch,wrapped})),
+    authority:{identityId:session.identityId,credentialId:session.credentialId,serviceLinkId:session.serviceLinkId,
+      serviceAccountId:session.serviceAccountId,passkeySessionEpoch:session.passkeySessionEpoch,authMethod:"passkey"},
+    registered:Date.now()
+  };
+  const result = await env.MEDIA.put(deviceKey(value.id), JSON.stringify(stored), {onlyIf:{etagDoesNotMatch:"*"}});
+  return result ? json({registered:true}) : problem(409, "DeviceAlreadyRegistered");
+}
+
+async function writeIndex(request, env, session, url) {
+  const household = url.searchParams.get("household"), id = url.searchParams.get("id");
+  const revision = Number(url.searchParams.get("rev"));
+  if (!validHousehold(household) || household !== session.activeHouseholdId || !recordId.test(id)
+      || !validInt(revision)) return problem(400, "InvalidPhotoIndex");
+  const row = await env.DB.prepare("SELECT author,epoch,photo_ids FROM diary_e2ee_records WHERE household=? AND id=? AND revision=? AND state='published'")
+    .bind(household,id,revision).first();
+  if (!row || !JSON.parse(row.photo_ids).length) return problem(409,"RecordChanged");
+  if (!session.isGlobalOwner && !session.canManageEntries) return problem(403,"PhotoIndexDenied");
+  const index = await body(request, 1_500_000);
+  if (index?.epoch !== row.epoch || !index.envelope || unb64(index.envelope.nonce,16).length !== 12
+      || unb64(index.envelope.ciphertext,1_490_000).length < 16) return problem(400,"InvalidPhotoIndex");
+  // An index is visible only next to its exact published D1 revision.
+  // A later edit does not overwrite an index in a previous snapshot.
+  await env.MEDIA.put(indexKey(household,id,revision), JSON.stringify({
+    nonce:index.envelope.nonce,ciphertext:index.envelope.ciphertext
+  }), {onlyIf:{etagDoesNotMatch:"*"}});
+  return json({saved:true});
+}
+
+async function device(request, env, url) {
+  const id = request.headers.get("X-Diary-HDD-Device");
+  const stamp = request.headers.get("X-Diary-HDD-Time");
+  const signature = request.headers.get("X-Diary-HDD-Proof");
+  const now = Math.floor(Date.now()/1000);
+  if (!validId(id) || !/^\d{10}$/.test(stamp) || Math.abs(now-Number(stamp)) > 90 || !signature) return null;
+  const saved = await env.MEDIA.get(deviceKey(id));
+  if (!saved) return null;
+  const grant = await saved.json();
+  const key = await signKey(grant.publicKey);
+  if (!await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"}, key, unb64(signature,86),
+      hddProof(id,stamp,url.pathname,url.search))) return null;
+  if (grant.authority?.serviceAccountId !== "main-admin" || grant.authority?.identityId !== "primary-admin"
+      || !await validateServicePasskeySession(grant.authority,env,"diary")) return null;
+  return grant;
+}
+
+async function catalog(env, url) {
+  const household = url.searchParams.get("household");
+  const since = Number(url.searchParams.get("since") ?? -1);
+  const fixed = Number(url.searchParams.get("at") ?? -1);
+  const after = url.searchParams.get("after") ?? "";
+  if (!validHousehold(household) || !Number.isSafeInteger(since) || since < -1
+      || !Number.isSafeInteger(fixed) || fixed < -1 || (after && !recordId.test(after))) return problem(400,"InvalidCatalog");
+  const head = () => env.DB.prepare("SELECT COALESCE(MAX(seq),0) AS seq FROM diary_e2ee_changes WHERE household=?").bind(household);
+  const query = since < 0
+    ? env.DB.prepare("SELECT id,revision,epoch,state,photo_ids FROM diary_e2ee_records WHERE household=? AND id>? AND state='published' AND json_array_length(photo_ids)>0 ORDER BY id LIMIT 21").bind(household,after)
+    : env.DB.prepare(`SELECT c.id,r.revision,r.epoch,r.state,r.photo_ids
+        FROM (SELECT DISTINCT id FROM diary_e2ee_changes WHERE household=? AND seq>? AND id>?) c
+        LEFT JOIN diary_e2ee_records r ON r.household=? AND r.id=c.id
+        WHERE c.id NOT GLOB '*[^0-9]*' ORDER BY c.id LIMIT 21`).bind(household,since,after,household);
+  const [sequence,result] = await env.DB.batch([head(),query]);
+  const seq = sequence.results[0].seq;
+  if (seq < since || fixed >= 0 && seq !== fixed) return problem(409,"CatalogChanged");
+  if (since === seq) return json({sequence:seq,items:[],next:null});
+  const selected = result.results.slice(0,20);
+  const items = [];
+  for (const row of selected) {
+    const photoIds = row.state === "published" ? JSON.parse(row.photo_ids) : [];
+    let envelope = null;
+    if (photoIds.length) {
+      const entry = await env.MEDIA.get(indexKey(household,row.id,row.revision));
+      if (!entry) return problem(409,"PhotoIndexPreparing");
+      envelope = await entry.json();
+    }
+    items.push({id:row.id,revision:row.revision ?? 0,epoch:row.epoch ?? 0,photoIds,envelope});
+  }
+  if ((await head().first()).seq !== seq) return problem(409,"CatalogChanged");
+  return json({sequence:seq,items,next:result.results.length>20?selected.at(-1).id:null});
+}
+
+async function original(env, url) {
+  const household=url.searchParams.get("household"), id=url.searchParams.get("id"), photo=url.searchParams.get("photo");
+  const revision=Number(url.searchParams.get("rev"));
+  if (!validHousehold(household)||!recordId.test(id)||!photoId.test(photo)||!validInt(revision)) return problem(400,"InvalidOriginal");
+  const row=await env.DB.prepare(`SELECT m.original_key AS key FROM diary_e2ee_records r
+    JOIN diary_e2ee_media m ON m.id=? AND m.household=r.household AND m.status='attached'
+    WHERE r.household=? AND r.id=? AND r.revision=? AND r.state='published'
+    AND EXISTS (SELECT 1 FROM json_each(r.photo_ids) WHERE value=m.id)`).bind(photo,household,id,revision).first();
+  if (!row?.key?.startsWith(PHOTO_PREFIX)) return problem(404,"OriginalUnavailable");
+  const object=await env.MEDIA.get(row.key);
+  return object?.body ? new Response(object.body,{headers:{"Content-Type":"application/octet-stream",
+    "Content-Length":String(object.size),"Cache-Control":"no-store"}}) : problem(404,"OriginalUnavailable");
+}
+
+export async function handleHddPhotos(request, env, url, path, getSession, validMutation, auditRegistration = async()=>{}) {
+  if (env.DIARY_HDD_PHOTOS_ENABLED !== "true" || url.origin !== env.DIARY_ENCRYPTION_ORIGIN) return problem(404,"Unavailable");
+  async function ready() {
+    const control=await readRollout(env.DB);
+    return control.phase==="encrypted"&&control.everEncrypted&&env.DIARY_PHOTO_ENCRYPTED_READS_ONLY==="true";
+  }
+  try {
+    if (request.method === "POST" && [`${base}/register`,`${base}/index`].includes(path)) {
+      if (!validMutation) return problem(403,"OriginDenied");
+      const session=await getSession();
+      if (!await htmlSession(env,session)) return problem(401,"AuthenticationRequired");
+      if (!await ready()) return problem(423,"DiaryUnavailable");
+      if (path.endsWith("/index")) return await writeIndex(request,env,session,url);
+      const response=await register(request,env,session);
+      if (response.ok) await auditRegistration(session);
+      return response;
+    }
+    if (request.method !== "GET") return problem(405,"ReadOnly");
+    if (![`${base}/keys`,`${base}/catalog`,`${base}/original`].includes(path)) return problem(404,"NotFound");
+    const grant=await device(request,env,url);
+    if (!grant) return problem(403,"DeviceDenied");
+    if (!await ready()) return problem(423,"DiaryUnavailable");
+    if (path.endsWith("/keys")) return json({keys:grant.keys});
+    if (path.endsWith("/catalog")) return await catalog(env,url);
+    return await original(env,url);
+  } catch (error) {
+    if (/Invalid|MissingBody|BodyTooLarge|base64/i.test(error?.message ?? "")) return problem(400,"InvalidRequest");
+    return problem(503,"DiaryUnavailable");
+  }
 }
