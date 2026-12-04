@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text.Json;
 using TCloud.Sync.Windows;
@@ -51,22 +50,19 @@ internal static class WindowsMirrorTests
             await Throws<InvalidOperationException>(async () => { using var response = await device.SendDataAsync("windows-updates", HttpMethod.Post); });
             catalogSource.Set(1, Folder(1, "first"), FileItem(1, "notes.txt", 'c'));
             var old = Path.Combine(target, "first", "notes.txt");
-            var calls = 0;
-            var seed = async (long id, string version, long size, CancellationToken token) =>
-            {
-                calls++;
-                Check(id == 15 && version == new string('c', 64) && size == bytes.Length, "legacy seed is matched by identity, version and size");
-                var copied = Path.Combine(work, "verified.seed");
-                await File.WriteAllBytesAsync(copied, bytes, token);
-                return new VerifiedOriginal(Stream.Null, Convert.ToHexString(SHA256.HashData(bytes)), copied);
-            };
+            var history = new WindowsMirrorHistory(work);
             access = "sync";
-            await Throws<CryptographicException>(async () => { await engine.SyncAsync(seed); });
-            Check(!File.Exists(old), "a legacy grant cannot create a mirror");
+            await Throws<CryptographicException>(async () => { await engine.SyncAsync(); });
+            Check(!File.Exists(old) && (await history.ReadAsync(default)).Count == 0, "a legacy grant cannot create a mirror");
             access = "mirror-read-only";
-            var verified = await engine.SyncAsync(seed);
-            Check(verified.Complete == 1 && verified.Total == 1 && bytes.SequenceEqual(File.ReadAllBytes(old)) && downloadCount == 0 && calls == 1,
-                "initial placement accepts the verified local copy without downloading it");
+            var verified = await engine.SyncAsync();
+            Check(verified.Complete == 1 && verified.Total == 1 && bytes.SequenceEqual(File.ReadAllBytes(old)) && downloadCount == 1,
+                "initial placement downloads the verified original");
+            var initial = (await history.ReadAsync(default)).Single();
+            Check(initial.Kind == MirrorChangeKind.Downloaded && initial.Path == Path.Combine("first","notes.txt"),
+                "history reports the downloaded file");
+            await engine.SyncAsync();
+            Check((await history.ReadAsync(default)).Count == 1 && downloadCount == 1, "unchanged files are not downloaded or logged again");
             var oldId = WindowsFileState.Read(old).Id;
             var unrelated = Path.Combine(target, "unrelated.txt");
             await File.WriteAllTextAsync(unrelated, "keep this");
@@ -75,6 +71,9 @@ internal static class WindowsMirrorTests
             var current = Path.Combine(target, "second", "notes.txt");
             Check(!Directory.Exists(Path.GetDirectoryName(old)) && WindowsFileState.Read(current).Id == oldId, "move follows stable IDs without downloading");
 
+            var moved = (await history.ReadAsync(default)).Single(item => item.Kind == MirrorChangeKind.Moved);
+            Check(moved.PreviousPath == Path.Combine("first", "notes.txt") && moved.Path == Path.Combine("second", "notes.txt"),
+                "history includes both paths after a move");
             catalogSource.Set(3, Folder(2, "second"), FileItem(3, "notes.txt", 'd'));
             bytes = [4, 3, 2, 1];
             await using (var busy = File.Open(current, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -82,81 +81,53 @@ internal static class WindowsMirrorTests
                 await Throws<UnauthorizedAccessException>(async () => { await engine.SyncAsync(); });
                 Check(File.ReadAllBytes(current).SequenceEqual(new byte[]{1,2,3,4}), "sharing violation keeps the old original");
             }
+            Check((await history.ReadAsync(default)).Count == 2, "a blocked replacement does not appear in history");
             engine = new WindowsMirrorEngine(work, () => target, () => {}, device, synchronizer, rsa);
             await engine.SyncAsync();
-            Check(File.ReadAllBytes(current).SequenceEqual(bytes) && downloadCount == 1, "restart finishes the verified replacement");
+            Check(File.ReadAllBytes(current).SequenceEqual(bytes) && downloadCount == 2, "restart finishes the verified replacement");
 
+            var updated = (await history.ReadAsync(default)).Single(item => item.Kind == MirrorChangeKind.Updated);
+            Check(updated.Path == Path.Combine("second", "notes.txt"), "completed replacement is logged exactly once");
             catalogSource.Epoch = new string('2', 32);
             catalogSource.Set(4);
             var unavailable = await engine.SyncAsync();
             Check(unavailable.Unavailable == 1 && File.Exists(current), "omission in a new catalog does not delete a known file");
             catalogSource.Set(5, new WindowsCatalogEntry("file",15,5,"trashed",null,"2026-10-01","operation"),
                 new WindowsCatalogEntry("folder",7,5,"trashed",null,"2026-10-01","operation"));
+            var historyPath = Path.Combine(work, "history");
+            var savedHistory = Path.Combine(work, "history.fixture");
+            Directory.Move(historyPath, savedHistory);
+            await File.WriteAllTextAsync(historyPath, "synthetic history interruption");
+            try
+            {
+                await Throws<IOException>(async () => { await engine.SyncAsync(); });
+                Check(!File.Exists(current) && File.Exists(Path.Combine(work, "delete.json")),
+                    "an interrupted delete retains its pending history operation");
+            }
+            finally
+            {
+                File.Delete(historyPath);
+                Directory.Move(savedHistory, historyPath);
+            }
+            engine = new WindowsMirrorEngine(work, () => target, () => {}, device, synchronizer, rsa);
             await engine.SyncAsync();
             Check(!Directory.Exists(Path.GetDirectoryName(current)) && File.ReadAllText(unrelated) == "keep this",
                 "a confirmed cloud deletion removes only known items");
+
+            var emptyDrive = Path.Combine(directory, "drive-fixture");
+            var workspace = Path.Combine(emptyDrive, "._TCloudMirror-fixture");
+            Directory.CreateDirectory(workspace);
+            WindowsMirrorWorkspace.CheckEmptyRoot(emptyDrive, workspace);
+            var unrelatedOnDrive = Path.Combine(emptyDrive, "keep.txt");
+            await File.WriteAllTextAsync(unrelatedOnDrive, "original");
+            await Throws<IOException>(() => Task.Run(() => WindowsMirrorWorkspace.CheckEmptyRoot(emptyDrive, workspace)));
+            Check(File.ReadAllText(unrelatedOnDrive) == "original", "first setup preserves other files on a populated drive");
         }
         finally
         {
             WindowsDeviceKey.Delete(signer);
             // The entire generated path is this test's private fixture.
             Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    public static async Task MoveRetainedSeed()
-    {
-        var outer = Path.Combine(Path.GetTempPath(), "tcloud-mirror-move-" + Guid.NewGuid().ToString("N"));
-        var directory = Path.Combine(outer, "legacy");
-        var source = Path.Combine(directory, "old.bin");
-        var destination = Path.Combine(outer, "new.bin");
-        Directory.CreateDirectory(directory);
-        CloudFilesRootRegistration? mounted = null;
-        try
-        {
-            var registration = new WindowsDeviceRegistration(1, Guid.NewGuid().ToString("N"),
-                RandomNumberGenerator.GetHexString(64), RandomNumberGenerator.GetHexString(64), RandomNumberGenerator.GetHexString(64),
-                directory, VolumeInspector.ValidateDestination(directory, []));
-            mounted = CloudFilesRootRegistration.Attach(registration, [], initialize: true);
-            var bytes = RandomNumberGenerator.GetBytes(768 * 1024);
-            var expected = Convert.ToHexString(SHA256.HashData(bytes));
-            using (var provider = new CloudFilesProvider(mounted, (_, _, _) =>
-                Task.FromResult<Stream>(new MemoryStream(bytes, writable: false))))
-            {
-                provider.Add("old.bin", bytes.Length, expected);
-                await provider.HydrateAsync("old.bin");
-                Check((CloudFilesLocalStorage.PlaceholderState(source) & 1) != 0, "the fixture starts with a real Cloud Files placeholder");
-            }
-            var before = WindowsFileState.Read(source);
-            var checkpoint = false;
-            Task Save(CancellationToken _) { checkpoint = true; return Task.CompletedTask; }
-            var mismatch = await WindowsMirrorSeed.MoveAsync(source, destination, bytes.Length, new string('0', 64), Save, null, default);
-            Check(mismatch is null && File.Exists(source) && !File.Exists(destination) && !checkpoint, "wrong content stays in the old folder");
-            await Throws<IOException>(async () =>
-            {
-                await WindowsMirrorSeed.MoveAsync(source, destination, bytes.Length, expected,
-                    _ => throw new IOException("synthetic checkpoint interruption"), null, default);
-            });
-            Check(File.Exists(source) && !File.Exists(destination), "an interrupted checkpoint does not rename the source");
-            var migrated = await WindowsMirrorSeed.MoveAsync(source, destination, bytes.Length, expected, Save,
-                path =>
-                {
-                    Check(checkpoint, "the checkpoint precedes placement");
-                    var file = new FileInfo(path);
-                    file.SetAccessControl(file.GetAccessControl());
-                }, default);
-            Check(migrated?.PersistedPath == destination && !File.Exists(source) && WindowsFileState.Read(destination).Id == before.Id,
-                "an adopted original is the same NTFS file at its new path");
-            Check((File.GetAttributes(destination) & FileAttributes.ReparsePoint) == 0 && File.ReadAllBytes(destination).SequenceEqual(bytes),
-                "the moved original is an ordinary file with the same bytes");
-        }
-        finally
-        {
-            mounted?.UnregisterPreservingOriginals();
-            if (File.Exists(source)) File.Delete(source);
-            if (File.Exists(destination)) File.Delete(destination);
-            Directory.Delete(directory);
-            Directory.Delete(outer);
         }
     }
 

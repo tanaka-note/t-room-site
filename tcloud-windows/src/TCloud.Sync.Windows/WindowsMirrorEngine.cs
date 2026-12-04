@@ -6,7 +6,9 @@ namespace TCloud.Sync.Windows;
 public sealed record WindowsMirrorProgress(int Complete, int Total, int Unavailable);
 internal sealed record MirrorFile(long Id, string Path, string Version, long FileId, long Size, string Sha256, bool Parked);
 internal sealed record MirrorFolder(long Id, string Path, long FileId);
-internal sealed record MirrorMove(MirrorFile Result, string From, bool FromWork, bool ToWork, MirrorFile? Superseded = null);
+internal sealed record MirrorMove(MirrorFile Result, string From, bool FromWork, bool ToWork,
+    MirrorFile? Superseded = null, MirrorChange? Change = null);
+internal sealed record MirrorDeletion(MirrorFile Original, MirrorChange Change);
 internal sealed record MirrorPlacement(WindowsCatalogEntry Entry, string Path);
 
 /// <summary>Places verified ordinary files. The Windows user has read access; this process owns the storage.</summary>
@@ -16,14 +18,17 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
     private readonly string work = Path.GetFullPath(ownedWork);
     private string Records => Path.Combine(work, "records");
     private string InProgress => Path.Combine(work, "move.json");
+    private string PendingDeletion => Path.Combine(work, "delete.json");
+    private WindowsMirrorHistory History { get; } = new(ownedWork);
 
-    public async Task<WindowsMirrorProgress> SyncAsync(Func<long, string, long, CancellationToken, Task<VerifiedOriginal?>>? seed = null,
-        IProgress<WindowsMirrorProgress>? progress = null, CancellationToken token = default)
+    public async Task<WindowsMirrorProgress> SyncAsync(IProgress<WindowsMirrorProgress>? progress = null,
+        CancellationToken token = default)
     {
         verifyVolume();
         var target = getTarget();
         var keys = await device.ReadKeysAsync(token);
         await FinishPendingAsync(token);
+        await FinishDeletionAsync(token);
         var state = await catalog.RefreshAsync(token);
         using var resolver = new CloudOriginalResolver(key, state.Remote, keys);
         var (folders, files) = Layout(state.Remote, resolver);
@@ -42,9 +47,9 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
             verifyVolume();
             if (removed["file"].Contains(old.Id))
             {
-                var path = old.Parked ? Under(work, ParkName(old.Id)) : Under(target, old.Path);
-                if (File.Exists(path)) { RequireOriginal(path, old); File.Delete(path); }
-                File.Delete(RecordPath("file", old.Id));
+                var change = new MirrorChange(Guid.NewGuid(), MirrorChangeKind.Deleted, old.Path);
+                await WindowsAtomicState.SaveAsync(PendingDeletion, new MirrorDeletion(old, change), token);
+                await FinishDeletionAsync(token);
             }
             else if (!old.Parked && desired.TryGetValue(old.Id, out var next) && old.Path != next.Path)
             {
@@ -112,7 +117,9 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
             var nextPath = Under(target, item.Path);
             if (old is { Parked: true } && old.Version == version)
             {
-                await MoveAsync(new(old with { Path = item.Path, Parked = false }, ParkName(entry.Id), true, false), token);
+                var change = new MirrorChange(Guid.NewGuid(), MirrorChangeKind.Moved, item.Path, old.Path);
+                await MoveAsync(new(old with { Path = item.Path, Parked = false }, ParkName(entry.Id), true, false,
+                    Change: change), token);
             }
             else if (old is { Parked: false } && old.Version == version && old.Path == item.Path && File.Exists(nextPath))
             {
@@ -125,11 +132,10 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
                 else if (File.Exists(nextPath) || Directory.Exists(nextPath))
                     throw new IOException("同期先に管理対象外の項目があります。");
 
-                var alreadyVerified = seed is null ? null : await seed(entry.Id, version, resolved.SizeBytes, token);
                 var source = new CloudContentSource(device, entry.Id, resolved.StoredBytes, resolved.Revision);
-                var incoming = alreadyVerified ?? (resolved.Layout is {} layout
+                var incoming = resolved.Layout is {} layout
                     ? await OriginalStager.DownloadAsync(work, layout, resolved.FileKey!, source, token: token, retain: true)
-                    : await OriginalStager.DownloadLegacyAsync(work, resolved.SizeBytes, source, token: token, retain: true));
+                    : await OriginalStager.DownloadLegacyAsync(work, resolved.SizeBytes, source, token: token, retain: true);
                 var path = incoming.PersistedPath!;
                 await incoming.DisposeAsync();
                 if (!work.Equals(Path.GetDirectoryName(path),StringComparison.OrdinalIgnoreCase))
@@ -138,8 +144,11 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
                 protectNew?.Invoke(path, false);
                 var stamp = WindowsFileState.Read(path);
                 if (stamp.Size != resolved.SizeBytes) throw new IOException("原本のサイズが一致しません。");
+                var operation = old is null || old.Version == version ? MirrorChangeKind.Downloaded : MirrorChangeKind.Updated;
+                var change = new MirrorChange(Guid.NewGuid(), operation, item.Path,
+                    old is not null && old.Path != item.Path ? old.Path : null);
                 await MoveAsync(new(new(entry.Id, item.Path, version, stamp.Id, stamp.Size, incoming.Sha256, false),
-                    Path.GetFileName(path), true, false, old is { Parked: true } ? old : null), token);
+                    Path.GetFileName(path), true, false, old is { Parked: true } ? old : null, change), token);
             }
             complete++;
             progress?.Report(new(complete, files.Length, stale));
@@ -186,9 +195,25 @@ public sealed class WindowsMirrorEngine(string ownedWork, Func<string> getTarget
             var path = Under(work, ParkName(parked.Id));
             if (File.Exists(path)) { RequireOriginal(path, parked); File.Delete(path); }
         }
-        if (move.FromWork && !move.ToWork && move.From.EndsWith(WindowsMirrorSeed.Suffix, StringComparison.Ordinal))
-            File.Delete(WindowsMirrorSeed.Checkpoint(work, move.Result.Id));
+        if (move.Change is {} change) await History.RecordAsync(change, token);
         File.Delete(InProgress);
+    }
+
+    private async Task FinishDeletionAsync(CancellationToken token)
+    {
+        var pending = await WindowsAtomicState.LoadAsync<MirrorDeletion>(PendingDeletion, token);
+        if (pending is null) return;
+        verifyVolume();
+        var old = pending.Original;
+        var path = old.Parked ? Under(work, ParkName(old.Id)) : Under(getTarget(), old.Path);
+        if (File.Exists(path))
+        {
+            RequireOriginal(path, old);
+            File.Delete(path);
+        }
+        File.Delete(RecordPath("file", old.Id));
+        await History.RecordAsync(pending.Change, token);
+        File.Delete(PendingDeletion);
     }
 
     private async Task<List<T>> ReadRecordsAsync<T>(string kind, CancellationToken token) where T : class

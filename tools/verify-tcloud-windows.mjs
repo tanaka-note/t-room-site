@@ -27,7 +27,7 @@ const active=JSON.parse(readFileSync(join(distribution,'active.json'),'utf8'));
 if(!/^[0-9a-f-]{36}$/.test(active.packageId))throw new Error('Invalid package build path.');
 const executable=join(distribution,active.packageId,'payload/TCloud.Sync.Host.exe');
 const ui=join(cwd,'tcloud-windows/artifacts/ui');mkdirSync(ui,{recursive:true});
-for (const view of ['login', 'sync-status', 'mirror']) {
+for (const view of ['mirror', 'mirror-history']) {
   const screenshot = join(ui, view + '-' + randomUUID() + '.png');
   const smoke = spawnSync(executable, ['--render-' + view, screenshot], { cwd, stdio: 'inherit', shell: false });
   if (smoke.error) throw smoke.error;
