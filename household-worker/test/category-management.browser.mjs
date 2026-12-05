@@ -59,7 +59,7 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       await openGroup(majorName);
       await exact(group(majorName),'button',used).click();
       assert.equal(await page.locator('#category-delete').isDisabled(),true);
-      assert.match(await page.locator('#category-delete-reason').textContent(),/過去に明細で使われた/);
+      assert.match(await page.locator('#category-delete-reason').textContent(),/明細で使用中/);
       assert.match(await page.locator('#category-edit-notice').textContent(),/過去の明細にも反映/);
       await editor.screenshot({path:resolve(screens,'category-used-'+width+'.png')});
       await save(renamed);
@@ -113,6 +113,12 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       await page.locator('#confirm-ok').click();
       await page.locator('#entry-dialog').waitFor({state:'hidden'});
 
+      await exact(row,'button','編集').click();
+      await page.locator('#entry-form [name=categoryId]').selectOption({label:unused});
+      await page.locator('#entry-form [type=submit]').click();
+      await page.locator('#entry-dialog').waitFor({state:'hidden'});
+      assert.ok((await row.textContent()).includes(majorName+'改 / '+unused));
+
       await page.locator('[data-view=settings]').click();
       if(width<700)await page.setViewportSize({width:320,height:950});
       await page.locator('#edit-categories').click();
@@ -120,6 +126,14 @@ export async function verifyCategoryManagement(browser,url,owner,chooseDate,scre
       await exact(group(majorName+'改'),'button','並び替え').click();
       assert.match(await order.locator('h2').textContent(),new RegExp(majorName+'改'));
       await order.locator('.dialog-heading [data-close]').click();await order.waitFor({state:'hidden'});
+      await exact(current,'button',renamed).click();
+      assert.equal(await page.locator('#category-delete').isEnabled(),true);
+      await page.locator('#category-delete').click();await confirm.waitFor({state:'visible'});
+      await page.locator('#confirm-ok').click();await editor.waitFor({state:'hidden'});
+      assert.deepEqual(await current.locator('ul button').allTextContents(),[unused]);
+      const saved=(await owner.state()).data;
+      assert.equal(saved.categories.some(category=>category.id===child.id),false);
+      assert.equal(saved.transactions.find(entry=>entry.id===entryId).categoryId,saved.categories.find(category=>category.name===unused).id);
       await openGroup('食費');
       await exact(group('食費'),'button','食料品').click();
       await save('食料品（検証）');

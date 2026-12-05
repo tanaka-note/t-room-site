@@ -96,11 +96,15 @@ export function categoryCatalog(data) {
   const minors = new Map(rows.filter(row=>!row.level && !hidden.has(row.id)).map(row=>[row.id,
     row.parentId ? row : {...row,parentId:presetMajors.get(row.parent)?.id,usage:'unknown'}
   ]));
-  const used = new Set();
+  const used = new Set(), referencedMinorIds = new Set();
   for (const category of minors.values()) if (category.usage==='used') used.add(category.parentId);
   for (const transaction of data.transactions) {
     const category = minors.get(hidden.has(transaction.categoryId) ? otherId : transaction.categoryId);
-    if (category) { used.add(category.id); used.add(category.parentId); }
+    if (category) {
+      referencedMinorIds.add(category.id);
+      used.add(category.id);
+      used.add(category.parentId);
+    }
   }
   const withUsage = row=>used.has(row.id) && row.usage!=='used' ? {...row,usage:'used'} : row;
   const majors = categoryTypes.flatMap(type=>scopeOrder(majorRows.filter(row=>row.type===type),orders.get(type),(a,b)=>{
@@ -111,7 +115,7 @@ export function categoryCatalog(data) {
   const children = new Map(majors.map(row=>[row.id,[]]));
   for (const row of minorById.values()) children.get(row.parentId)?.push(row);
   for (const [parentId,items] of children) scopeOrder(items,orders.get(parentId),minorOrder);
-  return {majors,majorById,minorById,children,resolve(id){
+  return {majors,majorById,minorById,children,referencedMinorIds,resolve(id){
     const minor = minorById.get(hidden.has(id) ? otherId : id);
     const major = majorById.get(minor?.parentId);
     return minor && major ? {minor,major} : null;
@@ -130,10 +134,13 @@ function saveUsage(rows,catalog,id,upsert) {
   if (rows.find(row=>row.id===minor.id)?.usage!=='used') upsert(rows,{id:minor.id,parentId:minor.parentId,name:minor.name,type:major.type,usage:'used'});
 }
 
-export function categoryDeleteReason(row,hasChildren=false) {
+export function categoryDeleteReason(row,catalog) {
   if (!row) return '';
+  if (row.level!=='major') {
+    return catalog.referencedMinorIds.has(row.id) ? '明細で使用中のため削除できません。' : '';
+  }
   if (row.usage==='used') return '過去に明細で使われたため削除できません。';
-  return hasChildren ? '中項目が残っているため削除できません。' : '';
+  return catalog.children.get(row.id)?.length ? '中項目が残っているため削除できません。' : '';
 }
 
 function saveOrder(rows,scope,ids,upsert) {
@@ -148,7 +155,7 @@ function mutateCategory(next,operation,value,upsert) {
   const materialize = ()=>{if (!isModern(rows)) for (const row of catalog.majors) upsert(rows,row);};
   if (operation==='category.delete') {
     if (!existing) { uuid(value?.id); return; }
-    const reason = categoryDeleteReason(existing,Boolean(catalog.children.get(existing.id)?.length));
+    const reason = categoryDeleteReason(existing,catalog);
     if (reason) throw new HttpError(400,reason);
     materialize();
     const scope = scopeOf(existing);

@@ -139,12 +139,21 @@ test('encrypted deletion persists for unused legacy categories and rejects a sta
     await assert.rejects(f.ledger.mutate(initial.data,'category.delete',{id:referenced.id},initial.revision,crypto.randomUUID()),{status:409});
 
     const current=await f.ledger.load();
-    await assert.rejects(f.ledger.mutate(current.data,'category.delete',{id:referenced.id},current.revision,crypto.randomUUID()),/過去に明細で使われた/);
+    await assert.rejects(f.ledger.mutate(current.data,'category.delete',{id:referenced.id},current.revision,crypto.randomUUID()),/明細で使用中/);
     await f.ledger.mutate(current.data,'category.delete',{id:other.id},current.revision,crypto.randomUUID());
     const refreshed=await f.ledger.load();
     assert.equal(refreshed.data.categories.some(row=>row.id===other.id),false);
     assert.equal(refreshed.data.transactions[0].categoryId,referenced.id);
     assert.deepEqual(await f.ledger.readBackup(await f.ledger.backup()),refreshed.data);
+    const substitute=refreshed.data.categories.find(row=>row.id!==referenced.id&&row.parent==='食費');
+    await f.ledger.mutate(refreshed.data,'transaction.save',{...refreshed.data.transactions[0],categoryId:substitute.id},refreshed.revision,crypto.randomUUID());
+    const reassigned=await f.ledger.load();
+    assert.equal(reassigned.data.categories.find(row=>row.id===referenced.id).usage,'used');
+    await f.ledger.mutate(reassigned.data,'category.delete',{id:referenced.id},reassigned.revision,crypto.randomUUID());
+    const final=await f.ledger.load();
+    assert.equal(final.data.categories.some(row=>row.id===referenced.id),false);
+    assert.deepEqual(final.data.transactions,reassigned.data.transactions);
+    assert.equal(final.data.transactions[0].categoryId,substitute.id);
   }finally{f.close();}
 });
 
@@ -168,8 +177,10 @@ test('encrypted restore preserves category usage after all of its entries were d
     assert.equal(state.data.transactions.length,0);
     for(const id of [majorId,minorId]){
       assert.equal(state.data.categories.find(row=>row.id===id).usage,'used');
-      await assert.rejects(f.ledger.mutate(state.data,'category.delete',{id},state.revision,crypto.randomUUID()),/過去に明細で使われた/);
     }
+    await update('category.delete',{id:minorId});
+    assert.equal(state.data.categories.some(row=>row.id===minorId),false);
+    await assert.rejects(f.ledger.mutate(state.data,'category.delete',{id:majorId},state.revision,crypto.randomUUID()),/過去に明細で使われた/);
     const wire=await f.api('/data');
     assert.doesNotMatch(JSON.stringify(wire),/検証用親分類|検証用子分類/);
   }finally{f.close();}
