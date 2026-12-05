@@ -1,5 +1,6 @@
 {
   "name": "t-room-site",
+  "preview_urls": false,
   "compatibility_date": "2026-06-21",
   "assets": {
     "directory": ".site-assets",

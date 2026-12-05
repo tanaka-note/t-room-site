@@ -48,6 +48,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          if ! node -e 'process.exit(JSON.parse(require("node:fs").readFileSync("wrangler.jsonc", "utf8")).preview_urls === true ? 0 : 1)'; then
+            echo 'Preview not uploaded: public version URLs are disabled.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo 'Preview not uploaded: configure preview environment CLOUDFLARE_PREVIEW_API_TOKEN. Local authenticated npm run preview remains available.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
