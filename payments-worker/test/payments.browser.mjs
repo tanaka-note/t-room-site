@@ -108,12 +108,39 @@ try {
       await wheel.waitFor({ state: 'hidden' });
       assert.equal(await page.locator('#startMonth').inputValue(), '2026-10');
       await page.locator('[name=payee]').fill('サンプル年会費');
-      await page.locator('[name=description]').fill('<img src=x onerror=alert(1)>'); await page.locator('[name=amount]').fill('12000');
+      await page.locator('[name=description]').fill('<img src=x onerror=alert(1)>');
+      const amountInput = page.getByRole('textbox', { name: '支払総額（円）' });
+      assert.equal(await amountInput.getAttribute('inputmode'), 'numeric');
+      for (const invalid of ['0', '-1', '1.5', '1e4', '12,00', '1000000000000']) {
+        await amountInput.fill(invalid);
+        assert.equal(await amountInput.evaluate(input => input.validity.valid), false, invalid);
+        assert.equal(await page.locator('#calculation').textContent(), '');
+      }
+      await amountInput.fill('999999999999');
+      assert.equal(await amountInput.inputValue(), '999,999,999,999');
+      assert.equal(await amountInput.evaluate(input => input.validity.valid), true);
+      await amountInput.clear();
+      await amountInput.pressSequentially('36630');
+      assert.equal(await amountInput.inputValue(), '36,630');
+      assert.match(await page.locator('#calculation').innerText(), /3,053/);
+      await amountInput.evaluate(input => input.setSelectionRange(3, 3));
+      await amountInput.press('Backspace');
+      assert.equal(await amountInput.inputValue(), '3,630');
+      assert.equal(await amountInput.evaluate(input => input.selectionStart), 1);
+      await amountInput.selectText();
+      await amountInput.evaluate(input => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', '１２，０００');
+        input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+      });
+      assert.equal(await amountInput.inputValue(), '12,000');
       assert.match(await page.locator('#calculation').innerText(), /1,000[\s\S]*2027年9月/);
       await page.locator('#save').click(); await page.locator('#entry-dialog').waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.querySelectorAll('#entries tr').length === 1);
+      assert.equal(f.sqlite.prepare('SELECT amount FROM payments_entries').get().amount, 12000);
       assert.match(await page.locator('#entries').innerText(), /2027-09/); assert.equal(await page.locator('#entries img').count(),0);
       await page.getByRole('button', { name: 'サンプル年会費の明細を編集', exact: true }).click();
+      assert.equal(await amountInput.inputValue(), '12,000');
       assert.equal(await page.locator('#paidOn').inputValue(), '2026-10-20');
       assert.equal(await page.locator('#paidOn').getAttribute('readonly'), '');
       await page.locator('#paidOn').click(); await wheel.waitFor({ state: 'visible' });
@@ -123,12 +150,12 @@ try {
       await page.locator('#date-wheel-month [data-value="11"]').click();
       await page.locator('#date-wheel-done').click(); await wheel.waitFor({ state: 'hidden' });
       assert.equal(await page.locator('#paidOn').inputValue(), '2026-11-20', 'Done retains a clicked month while its smooth scroll is running');
-      await page.locator('[name=amount]').fill('10000'); await page.locator('[name=months]').fill('3');
+      await amountInput.fill('10000'); await page.locator('[name=months]').fill('3');
       assert.match(await page.locator('#calculation').innerText(), /3,334/);
       assert.equal(await page.evaluate(() => document.dispatchEvent(new CustomEvent('troom:before-auto-update', { cancelable: true }))), false);
       await page.locator('#close-editor').click(); await page.locator('#confirm-dialog').waitFor({ state: 'visible' });
       await page.locator('#confirm-cancel').click(); await page.locator('#confirm-dialog').waitFor({ state: 'hidden' });
-      assert.equal(await page.locator('[name=amount]').inputValue(), '10000');
+      assert.equal(await amountInput.inputValue(), '10,000');
       await page.goBack(); await page.locator('#confirm-dialog').waitFor({ state: 'visible' });
       await page.locator('#confirm-cancel').click(); await page.locator('#confirm-dialog').waitFor({ state: 'hidden' });
       // A response lost after the DB commit must be safe to retry with the same operation ID.
@@ -137,7 +164,7 @@ try {
         if (lose && route.request().method() === 'PUT') { lose = false; await route.fetch(); await route.abort(); } else await route.continue();
       });
       await page.locator('#save').click(); await page.locator('#form-error').waitFor({ state: 'visible' });
-      assert.equal(await page.locator('[name=amount]').inputValue(), '10000');
+      assert.equal(await amountInput.inputValue(), '10,000');
       await page.locator('#save').click(); await page.locator('#entry-dialog').waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.getElementById('entries').textContent.includes('3,334'));
       assert.equal(f.sqlite.prepare('SELECT version FROM payments_entries').get().version, 2);

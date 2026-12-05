@@ -1,10 +1,14 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id), form = $('entry-form');
+  const amountInput = form.elements.namedItem('amount');
   const dialogs = TroomDialogNavigation.create({ key: 'troomPaymentsDialogs' });
   TRoomDatePicker.setNavigation(dialogs);
   TRoomDateWheel.initialize(dialogs, () => busy);
   const money = value => new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 }).format(value);
+  const amountFormat = new Intl.NumberFormat('ja-JP');
+  const amountSyntax = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
+  const amountError = '支払総額は1円から999,999,999,999円の整数で入力してください。';
   let entries = [], editing = null, initial = '', busy = false, requestId = null, confirmAction = null, confirmRequestId = null;
   let currentMonth = '', summary = {}, detail = null, detailEntry = null, monthPage = 0;
   const pendingMarks = new Map(), pageSize = 60;
@@ -79,9 +83,34 @@
     catch (error) { $('message').textContent = error.message; throw error; }
     finally { $('loading').hidden = true; }
   }
+  function parseAmount(text) {
+    if (!amountSyntax.test(text)) return null;
+    const amount = Number(text.replaceAll(',', ''));
+    return amount >= 1 && amount <= 999999999999 ? amount : null;
+  }
+  function normalizeAmount(text) {
+    return text.replace(/[０-９]/g, digit => String(digit.charCodeAt(0) - 0xff10)).replaceAll('，', ',');
+  }
+  function formatAmount(regroup = false) {
+    const text = normalizeAmount(amountInput.value);
+    const amount = parseAmount(regroup ? text.replaceAll(',', '') : text);
+    amountInput.setCustomValidity(text && amount === null ? amountError : '');
+    if (amount === null) return;
+
+    const formatted = amountFormat.format(amount);
+    if (formatted === amountInput.value) return;
+    // Keep the caret at the same digit when separators move.
+    const digitsBeforeCaret = text.slice(0, amountInput.selectionStart).replaceAll(',', '').length;
+    const firstDigit = Math.max(0, text.replaceAll(',', '').length - String(amount).length);
+    const digitsBefore = Math.max(0, digitsBeforeCaret - firstDigit);
+    const digitPositions = Array.from(formatted.matchAll(/\d/g), digit => digit.index + 1);
+    amountInput.value = formatted;
+    const caret = digitsBefore === 0 ? 0 : digitPositions[digitsBefore - 1];
+    amountInput.setSelectionRange(caret, caret);
+  }
   function calculation() {
-    const data = values(), months = Number(data.months), amount = Number(data.amount);
-    if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(data.startMonth) || !Number.isSafeInteger(months) || months < 1 || months > 1200 || !Number.isSafeInteger(amount) || amount < 1) { $('calculation').textContent = ''; return; }
+    const data = values(), months = Number(data.months), amount = parseAmount(data.amount);
+    if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(data.startMonth) || !Number.isSafeInteger(months) || months < 1 || months > 1200 || amount === null) { $('calculation').textContent = ''; return; }
     const start = Number(data.startMonth.slice(0, 4)) * 12 + Number(data.startMonth.slice(5)) - 1, end = start + months - 1;
     $('calculation').textContent = `月単価目安 ${money(Number((BigInt(amount) + BigInt(months) - 1n) / BigInt(months)))}（1円単位切り上げ）\n${Math.floor(end / 12)}年${end % 12 + 1}月分まで`;
   }
@@ -90,6 +119,7 @@
     const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
     const data = entry ? { paidOn: entry.paid_on, payee: entry.payee, description: entry.description, amount: entry.amount, startMonth: entry.start_month, months: entry.months, notes: entry.notes } : { paidOn: today, startMonth: today.slice(0, 7), months: 12 };
     for (const [key, value] of Object.entries(data)) form.elements.namedItem(key).value = value;
+    formatAmount();
     initial = JSON.stringify(values()); $('form-error').textContent = '';
     $('editor-title').textContent = entry ? '明細を編集' : '明細を登録'; $('save').textContent = entry ? '変更を保存' : '登録する';
     calculation(); dialogs.open('entry-dialog'); protect();
@@ -129,13 +159,40 @@
     }
   });
   dialogs.register('confirm-dialog', { guard: () => !busy, blocked: () => busy, onClose: () => { confirmAction = null; } });
-  form.addEventListener('input', () => { requestId = null; protect(); calculation(); });
+  amountInput.addEventListener('beforeinput', event => {
+    if (event.isComposing || !amountInput.validity.valid || amountInput.selectionStart !== amountInput.selectionEnd) return;
+    const caret = amountInput.selectionStart, text = amountInput.value;
+    // Skip generated separators when deleting the adjacent digit.
+    if (event.inputType === 'deleteContentBackward' && text[caret - 1] === ',') amountInput.setSelectionRange(caret - 2, caret);
+    if (event.inputType === 'deleteContentForward' && text[caret] === ',') amountInput.setSelectionRange(caret, caret + 2);
+  });
+  amountInput.addEventListener('paste', event => {
+    if (!event.clipboardData || amountInput.validity.customError || amountInput.readOnly) return;
+    const pasted = normalizeAmount(event.clipboardData.getData('text')).trim();
+    if (!amountSyntax.test(pasted)) return;
+    event.preventDefault();
+    amountInput.setRangeText(pasted.replaceAll(',', ''), amountInput.selectionStart, amountInput.selectionEnd, 'end');
+    formatAmount(true);
+    entryInputChanged();
+  });
+  amountInput.addEventListener('compositionend', event => {
+    formatAmount(!amountInput.validity.customError && /^[0-9０-９]+$/.test(event.data));
+    entryInputChanged();
+  });
+  function entryInputChanged() { requestId = null; protect(); calculation(); }
+  form.addEventListener('input', event => {
+    if (event.target === amountInput && !event.isComposing) {
+      const digitEdit = event.inputType?.startsWith('delete') || (event.inputType === 'insertText' && /^[0-9０-９]+$/.test(event.data || ''));
+      formatAmount(!amountInput.validity.customError && digitEdit);
+    }
+    entryInputChanged();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault(); if (busy || !form.reportValidity()) return;
     $('form-error').textContent = ''; const data = values(); requestId ||= crypto.randomUUID();
     setBusy(true);
     try {
-      await api(editing ? `/entries/${editing.id}` : '/entries', { ...data, amount: Number(data.amount), months: Number(data.months), requestId, ...(editing ? { expectedVersion: editing.version } : {}) }, editing ? 'PUT' : 'POST');
+      await api(editing ? `/entries/${editing.id}` : '/entries', { ...data, amount: parseAmount(data.amount), months: Number(data.months), requestId, ...(editing ? { expectedVersion: editing.version } : {}) }, editing ? 'PUT' : 'POST');
       setBusy(false); await dialogs.close('entry-dialog', { force: true }); await load(); channel?.postMessage('changed');
     } catch (error) { $('form-error').textContent = error.message; }
     finally { setBusy(false); protect(); }
