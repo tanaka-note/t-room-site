@@ -89,8 +89,8 @@ internal sealed class MirrorForm : Form
             {
                 SetRegistered();
                 if (background) Hide();
-                await RefreshAsync();
                 timer.Start();
+                await RefreshAsync();
             }
         };
         FormClosing += (_, args) =>
@@ -193,51 +193,75 @@ internal sealed class MirrorForm : Form
         if (registrationFile.Exists)
         {
             SetRegistered();
-            await RefreshAsync();
             timer.Start();
+            await RefreshAsync();
         }
         else choose.Enabled = enroll.Enabled = true;
     }
 
     private async Task RefreshAsync()
     {
-        if (busy || changingDrive || !registrationFile.Exists) return;
+        if (changingDrive || exit || !registrationFile.Exists) return;
+        var diaryScheduled = ScheduleDiaryOnOwnedRoot();
+        if (busy) return;
         busy = true;
         check.Enabled = false;
-        WindowsMirrorWorkspace? openedWorkspace=null;
+        WindowsMirrorWorkspace? disk = null;
         var report = new Progress<WindowsMirrorProgress>(p => UpdateProgress(p, "原本を照合しています。"));
         try
         {
-            var result = await Task.Run(async () =>
+            if (currentWorkspace is null && File.Exists(diaryRegistrationPath))
+                diaryStatus.Text = "日記写真の保存先を確認しています。";
+            var opened = await Task.Run(() =>
             {
                 var registration = registrationFile.Load();
-                var workspace = openedWorkspace = new WindowsMirrorWorkspace(registration);
-                var synced = await SyncWorkspaceAsync(registration, workspace, report, life.Token);
-                if (!workspace.Published && synced.Unavailable == 0 && synced.Complete == synced.Total)
-                    await workspace.PublishAsync(life.Token);
-                return (Workspace: workspace, Progress: synced);
+                return (Registration: registration, Disk: new WindowsMirrorWorkspace(registration));
             }, life.Token);
-            var disk = result.Workspace;
+            disk = opened.Disk;
             UpdateWorkspace(disk);
-            UpdateProgress(result.Progress, disk.Published ? "照合が完了しました。" : "原本を準備しています。");
+            if (!diaryScheduled) diaryScheduled = ScheduleDiaryOnOwnedRoot();
+
+            var synced = await Task.Run(async () =>
+            {
+                var result = await SyncWorkspaceAsync(opened.Registration, opened.Disk, report, life.Token);
+                if (!opened.Disk.Published && result.Unavailable == 0 && result.Complete == result.Total)
+                    await opened.Disk.PublishAsync(life.Token);
+                return result;
+            }, life.Token);
+            UpdateWorkspace(disk);
+            UpdateProgress(synced, disk.Published ? "照合が完了しました。" : "原本を準備しています。");
         }
         catch (Exception error) when (Expected(error))
         {
             status.Text = SafeMessage(error);
-            if(openedWorkspace is {Published:true} published) UpdateWorkspace(published);
+            UpdateWorkspace(disk);
+            if (disk is null && File.Exists(diaryRegistrationPath))
+                diaryStatus.Text = "日記写真は保存先の確認を待っています。";
         }
-        finally { busy = false; check.Enabled = true; }
+        finally
+        {
+            busy = false;
+            check.Enabled = true;
+            if (!exit && !diaryScheduled && currentWorkspace is {} ready) StartDiaryRefresh(ready);
+        }
     }
 
-    private void UpdateWorkspace(WindowsMirrorWorkspace disk)
+    private void UpdateWorkspace(WindowsMirrorWorkspace? disk)
     {
-        currentWorkspace = disk.Published ? disk : null;
-        destination = disk.Published ? disk.Target : null;
-        selected.Text = "保存先 " + Path.GetPathRoot(disk.Target);
-        open.Enabled = disk.Published;
-        history.Enabled = disk.Published && !historyOpen;
-        setupDiary.Enabled = disk.Published && !diaryPairing;
-        if (disk.Published) StartDiaryRefresh(disk);
+        currentWorkspace = disk is {Published: true} ? disk : null;
+        destination = currentWorkspace?.Target;
+        selected.Text = disk is null ? "" : "保存先 " + Path.GetPathRoot(disk.Target);
+        open.Enabled = currentWorkspace is not null;
+        history.Enabled = currentWorkspace is not null && !historyOpen;
+        setupDiary.Enabled = currentWorkspace is not null && !diaryPairing;
+    }
+
+    private bool ScheduleDiaryOnOwnedRoot()
+    {
+        // Allocate a new Diary root after the T-Cloud pass. Existing roots already have their own verified workspace.
+        if (currentWorkspace is not {} disk || !WindowsDiaryPhotoMirror.OwnsRoot(disk)) return false;
+        StartDiaryRefresh(disk);
+        return true;
     }
 
     private async Task BeginDiaryAsync()
