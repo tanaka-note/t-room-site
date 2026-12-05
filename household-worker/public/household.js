@@ -357,7 +357,7 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
   function updateCategoryDelete(){
     const id=categoryEditor.id;
     const record=classification.majorById.get(id)||classification.minorById.get(id);
-    const reason=categoryDeleteReason(record,Boolean(classification.children.get(id)?.length));
+    const reason=categoryDeleteReason(record,classification);
     $('category-delete-section').hidden=!record;
     $('category-delete').disabled=busy||!record||Boolean(reason);
     $('category-delete-reason').textContent=reason;

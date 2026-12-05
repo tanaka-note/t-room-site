@@ -120,11 +120,23 @@ test('category IDs survive renames, moves and sorting; history survives reclassi
   state=mutateData(state,'category.save',{...child,name:'散策',parentId:destination.id});
   assert.match(csv(state),/"外出","散策","摘要本文"/);
   assert.throws(()=>mutateData(state,'category.delete',{id:newParent.id}),/過去に明細で使われた/);
+  const earlier={...entry,id:id(),date:'2025-12-31'};
+  state=mutateData(state,'transaction.save',earlier);
   state=mutateData(state,'transaction.save',{...entry,categoryId:staple.id});
+  assert.throws(()=>mutateData(state,'category.delete',{id:child.id}),/明細で使用中/);
+  state=mutateData(state,'transaction.save',{...earlier,categoryId:staple.id});
+  const removed=mutateData(state,'category.delete',{id:child.id});
+  assert.equal(categoryCatalog(removed).minorById.has(child.id),false);
+  assert.deepEqual(restoreInput(backup(removed)).transactions,state.transactions);
   state=mutateData(state,'transaction.delete',{id:entry.id});
+  state=mutateData(state,'transaction.delete',{id:earlier.id});
   const past=protectRestoredCategories(restoreInput(backup(initial)),state);
-  for(const id of [child.id,newParent.id,destination.id,staple.id,food.id]){
+  for(const id of [newParent.id,destination.id,food.id]){
     assert.throws(()=>mutateData(past,'category.delete',{id}),/過去に明細で使われた/);
+  }
+  for(const id of [child.id,staple.id]){
+    assert.equal(categoryCatalog(past).minorById.get(id).usage,'used');
+    assert.equal(categoryCatalog(mutateData(past,'category.delete',{id})).minorById.has(id),false);
   }
   assert.equal(past.transactions.length,0);
   assert.equal(categoryCatalog(restoreInput(backup(past))).resolve(child.id).major.id,destination.id);
@@ -134,15 +146,16 @@ test('renamed standard categories and legacy unclassified entries keep their IDs
   const initial=emptyData();
   const catalog=categoryCatalog(initial), original=catalog.resolve('builtin-18-0');
   initial.transactions.push({id:crypto.randomUUID(),date:'2026-09-01',type:'expense',categoryId:'builtin-18-0',amount:50});
-  assert.throws(()=>mutateData(initial,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
+  assert.throws(()=>mutateData(initial,'category.delete',{id:original.minor.id}),/明細で使用中/);
   let state=mutateData(initial,'category.save',{...original.major,name:'その他の出費'});
   state=mutateData(state,'category.save',{...original.minor,name:'分類保留'});
   const restored=restoreInput(backup(state));
   assert.equal(restored.transactions[0].categoryId,'builtin-18-0');
   assert.match(csv(restored),/"その他の出費","分類保留"/);
-  assert.throws(()=>mutateData(restored,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
+  assert.throws(()=>mutateData(restored,'category.delete',{id:original.minor.id}),/明細で使用中/);
   const afterDelete=mutateData(restored,'transaction.delete',{id:restored.transactions[0].id});
-  assert.throws(()=>mutateData(afterDelete,'category.delete',{id:original.minor.id}),/過去に明細で使われた/);
+  const removed=mutateData(afterDelete,'category.delete',{id:original.minor.id});
+  assert.equal(categoryCatalog(restoreInput(backup(removed))).resolve('builtin-18-0'),null);
 });
 
 test('an unused Other category is optional unless legacy unclassified entries refer to it',()=>{
