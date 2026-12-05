@@ -258,8 +258,10 @@ test('local config strips every production resource, service, variable and trigg
 });
 test('Preview fails closed for backend, secret, queue or unknown configuration', () => {
   const config = JSON.parse(readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8'));
-  assertPreviewSafe(config);
-  for (const key of ['d1_databases', 'services', 'queues', 'vars', 'r2_buckets', 'env']) assert.throws(() => assertPreviewSafe({ ...config, [key]: [] }));
+  assert.throws(() => assertPreviewSafe({ ...config, preview_urls: false }), /version URLs are disabled/);
+  const enabled = { ...config, preview_urls: true };
+  assertPreviewSafe(enabled);
+  for (const key of ['d1_databases', 'services', 'queues', 'vars', 'r2_buckets', 'env']) assert.throws(() => assertPreviewSafe({ ...enabled, [key]: [] }));
 });
 test('log projection never forwards personal information or secret-bearing text', () => {
   const event = safeEvent('cloud', { outcome: 'exception', eventTimestamp: 1, scriptVersion: { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },

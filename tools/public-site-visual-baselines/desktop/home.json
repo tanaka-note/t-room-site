@@ -36,7 +36,7 @@
       "rect": {
         "x": 0,
         "width": 1440,
-        "height": 4363
+        "height": 4186
       },
       "style": {
         "display": "block",
@@ -132,7 +132,7 @@
       "rect": {
         "x": 130,
         "width": 1180,
-        "height": 743
+        "height": 740
       },
       "style": {
         "display": "grid",
@@ -156,7 +156,7 @@
       "rect": {
         "x": 130,
         "width": 383,
-        "height": 239
+        "height": 236
       },
       "style": {
         "display": "grid",

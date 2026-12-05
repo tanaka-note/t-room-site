@@ -100,13 +100,7 @@ npm run site:visual:test
 
 横断認証・失効のHTTP E2Eは `pnpm --dir security-worker run test:revocation` で明示実行する。ローカルのSecurity／Cloud／Diary／Billing等と合成データを使い、現行のPasskey専用サービスで旧Passwordログイン・cookieを拒否する。通常のSecurity unit verifyとは別の試験で、実端末WebAuthn／PRFの確認を代替しない。
 
-現在、安全にremote Previewへ出せるのは、DB/R2/Queue/Service Bindingを持たない公開静的サイト `t-room-site`。次のコマンドは既存のWorkerへ **versions uploadのみ**を行い、production trafficを切り替えない。URLはWrangler出力に表示される。
-
-```sh
-npm run preview
-```
-
-**Public site Preview** Workflowは対象PRでsite検証後にuploadする。`preview` GitHub Environmentに `CLOUDFLARE_PREVIEW_API_TOKEN`、変数 `CLOUDFLARE_ACCOUNT_ID` が必要。未設定ならupload未実施とJob Summaryへ明記する。ClamAV専用tokenやローカルOAuth tokenを流用・保存しない。取得したURLはActionsのJob Summaryに表示する。外部forkにはuploadしない。
+`t-room-site` のCloudflareバージョン別公開URLは無効にする。過去版のトップページにも連絡先が含まれていたため、CloudflareのWorker設定とルートの `wrangler.jsonc` の `preview_urls` を無効に設定する。`npm run preview` と **Public site Preview** Workflowはこの設定でアップロードを停止する。サイトの変更確認には `npm run verify:changed` のローカルfixtureを使う。
 
 Cloud/Security/Diary/Billing/AIの既存設定をそのままPreview uploadしてはいけない。同じproduction D1/R2/サービスに接続し、別ホストではWebAuthnのRP/origin条件も異なる。DownloaderはさらにContainer/DOを持つ。今回はこれらの認証設計・リソースを変更せずremote Preview対象外とし、localhost fixtureを使う。本格的stagingが必要になった時だけ専用リソース・鍵・テストIdentityを設計する。
 

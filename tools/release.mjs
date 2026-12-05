@@ -6,10 +6,11 @@ import { installVerifyDependencies } from './install-verify-dependencies.mjs';
 import { loadWebAppRegistry, expectedBuild } from './web-app-registry.mjs';
 
 export function assertPreviewSafe(config) {
-  const allowed = new Set(['name', 'compatibility_date', 'assets', 'main', '$schema']);
+  const allowed = new Set(['name', 'compatibility_date', 'assets', 'main', 'preview_urls', '$schema']);
   if (config.name !== 't-room-site' || config.main !== 'site-worker/index.mjs' || Object.keys(config).some(k => !allowed.has(k))) {
     throw new Error('Preview upload is limited to the public, binding-free site. Backend services use local fixtures until isolated staging bindings exist.');
   }
+  if (config.preview_urls !== true) throw new Error('Public site version URLs are disabled. Use local verification.');
 }
 export function releaseProfile(app) {
   return app.deployCwd === '.' ? 'site' : app.deployCwd.replace(/-worker$/, '');
@@ -48,7 +49,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(root, 'tools/release
     run(root, ['tools/prepare-static-assets.mjs']);
     const dir = resolve(root, 'tmp/preview'); mkdirSync(dir, { recursive: true });
     const path = resolve(dir, 'wrangler.json');
-    writeFileSync(path, JSON.stringify({ ...config, main: resolve(root, config.main), assets: { ...config.assets, directory: resolve(root, config.assets.directory) }, preview_urls: true }, null, 2));
+    writeFileSync(path, JSON.stringify({ ...config, main: resolve(root, config.main), assets: { ...config.assets, directory: resolve(root, config.assets.directory) } }, null, 2));
     run(root, ['node_modules/wrangler/bin/wrangler.js', 'versions', 'upload', '--config', path, '--preview-alias', `commit-${head.slice(0, 12)}`, '--message', `Preview ${head}`]);
   } else {
     git(['fetch', 'origin', 'main']);
