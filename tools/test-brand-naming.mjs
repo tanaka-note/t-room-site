@@ -145,8 +145,14 @@ try {
 
 // Audit every tracked/new text file, not just selected HTML pages. Keep narrow
 // exceptions for compatibility, migration history, and internal test diagnostics.
+const diaryHddPhotoContext = /utf8\.encode\((?:`T-ROOM Diary HDD photo index v1\\n|"T-ROOM Diary HDD photo scope v1")/;
 const allowed = {
   // These fixed protocol transcripts/AAD must interoperate with existing ciphertext.
+  "diary-worker/e2ee/media.mjs": /utf8\.encode\(`T-ROOM Diary HDD device v1\\n/,
+  "diary-worker/e2ee/session.mjs": diaryHddPhotoContext,
+  "diary-worker/public/crypto/e2ee/session.mjs": diaryHddPhotoContext,
+  "tcloud-windows/src/TCloud.Sync.Windows/WindowsDiaryPhotoClient.cs": /Encoding\.UTF8\.GetBytes\((?:FormattableString\.Invariant\()?\$"T-ROOM Diary HDD (?:photo index|device) v1\\n/,
+  "tcloud-windows/tests/TCloud.Sync.Tests/DiaryHddPhotoTests.cs": /Encoding\.UTF8\.GetBytes\(\$"T-ROOM Diary HDD (?:photo index|device) v1\\n/,
   "cloud-worker/src/windows-sync.js": /^const PURPOSE = 'T-ROOM Cloud Storage Windows device authorization v1';$/,
   "cloud-worker/tests/windows-updates.mjs": /additionalData:new TextEncoder\(\)\.encode\('T-ROOM Cloud Storage file metadata v1'\)/,
   "tcloud-windows/src/TCloud.Sync.Core/CloudFileCrypto.cs": /private const string \w+Context = "T-ROOM Cloud Storage [^"]+";/,
