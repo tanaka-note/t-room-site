@@ -93,7 +93,18 @@ jobs:
           printf '%s\n' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'Acquire::Retries "1";' | sudo tee /etc/apt/apt.conf.d/99troom-network >/dev/null
       - name: Install Chromium only when used
         if: contains(fromJSON('["tooling","site","cloud","security","diary","billing","payments","household","portfolio"]'), matrix.target)
-        run: pnpm --dir diary-worker exec playwright install --with-deps chromium
+        env:
+          VERIFY_TARGET: ${{ matrix.target }}
+        run: |
+          if [[ "$VERIFY_TARGET" != site && "$VERIFY_TARGET" != tooling ]]; then
+            pnpm --dir diary-worker exec playwright install --with-deps chromium
+            exit
+          fi
+          # Use the runner libraries when they can launch the same pinned browser.
+          pnpm --dir diary-worker exec playwright install chromium
+          if ! pnpm --dir diary-worker exec node -e 'require("playwright").chromium.launch({timeout: 10000}).then(browser => browser.close()).catch(error => { console.error(error.message); process.exitCode = 1; })'; then
+            pnpm --dir diary-worker exec playwright install-deps chromium
+          fi
       - name: Install Inventory Chromium
         if: matrix.target == 'inventory'
         run: pnpm --dir inventory-worker exec playwright install --with-deps chromium

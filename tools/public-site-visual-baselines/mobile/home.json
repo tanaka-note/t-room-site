@@ -36,7 +36,7 @@
       "rect": {
         "x": 0,
         "width": 390,
-        "height": 6714
+        "height": 3525
       },
       "style": {
         "display": "block",
@@ -176,30 +176,6 @@
         "boxShadow": "rgba(31, 41, 51, 0.04) 0px 1px 0px 0px"
       }
     },
-    ".recent-section": {
-      "rect": {
-        "x": 18,
-        "width": 354,
-        "height": 269
-      },
-      "style": {
-        "display": "block",
-        "position": "static",
-        "gridTemplateColumns": "none",
-        "gap": "normal",
-        "padding": "48px 0px",
-        "margin": "0px 18px",
-        "fontFamily": "\"Noto Sans JP\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
-        "fontSize": "16px",
-        "lineHeight": "27.2px",
-        "fontWeight": "400",
-        "color": "rgb(31, 41, 51)",
-        "backgroundColor": "rgba(0, 0, 0, 0)",
-        "border": "0px none rgb(31, 41, 51)",
-        "borderRadius": "0px",
-        "boxShadow": "none"
-      }
-    },
     ".site-footer": {
       "rect": {
         "x": 0,
@@ -230,9 +206,9 @@
       "verticalGap": 24,
       "leftOffset": 0
     },
-    "latest-heading-to-empty": {
-      "verticalGap": 24,
-      "leftOffset": 0
+    "rooms-to-footer": {
+      "verticalGap": 0,
+      "leftOffset": -18
     }
   }
 }

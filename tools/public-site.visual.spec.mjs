@@ -20,9 +20,9 @@ const mime = new Map([
 
 const pages = [
   {
-    name: "home", path: "/index.html", selectors: [".hero", ".hero-statement", ".topic-grid", ".topic-card", ".recent-section"],
-    regions: [["rooms", "#topics"], ["latest", "#posts"]],
-    relations: [["rooms-heading-to-grid", "#topics .section-heading", ".topic-grid"], ["latest-heading-to-empty", "#posts .section-heading", "#recent-empty"]]
+    name: "home", path: "/index.html", selectors: [".hero", ".hero-statement", ".topic-grid", ".topic-card"],
+    regions: [["rooms", "#topics"]],
+    relations: [["rooms-heading-to-grid", "#topics .section-heading", ".topic-grid"], ["rooms-to-footer", "#topics", ".site-footer"]]
   },
   { name: "articles", path: "/articles.html", selectors: [".sub-hero", ".section", "#article-archive-empty"] },
   { name: "public-diary", path: "/diary.html", selectors: [".diary-hero", ".diary-layout", ".diary-panel", ".diary-search-card", ".diary-search-box input"] },
@@ -196,6 +196,8 @@ for (const entry of pages) {
       })));
     });
     if (entry.name === "home") {
+      await expect(page.locator("#posts, #about")).toHaveCount(0);
+      await expect(page.locator(".site-nav").getByRole("link", { name: "記事", exact: true })).toHaveAttribute("href", "./articles.html");
       const hero = await page.locator(".hero-image").evaluate(async image => {
         await image.decode();
         return { path: new URL(image.currentSrc).pathname, width: image.naturalWidth, height: image.naturalHeight };
