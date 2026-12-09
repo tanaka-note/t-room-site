@@ -182,7 +182,7 @@ jobs:
   household-webkit-macos:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.node), 'household')
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -197,11 +197,13 @@ jobs:
       - name: Install only Household dependencies
         run: node tools/install-verify-dependencies.mjs household
       - name: Install Household WebKit
-        run: pnpm --dir diary-worker exec playwright install webkit
+        # The WebKit bundled with Playwright 1.56.1 can crash when reloading after pushState.
+        run: node diary-worker/node_modules/playwright-webkit/cli.js install webkit
       - name: Household macOS WebKit regression
         timeout-minutes: 5
         env:
           TROOM_BROWSER: webkit
+          PLAYWRIGHT_PACKAGE: playwright-webkit
           TROOM_TRACE_DIR: tmp/verify-artifacts/household-webkit-macos
           CI: 'true'
         run: |
