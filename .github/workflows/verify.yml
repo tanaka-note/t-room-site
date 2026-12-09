@@ -197,11 +197,13 @@ jobs:
       - name: Install only Household dependencies
         run: node tools/install-verify-dependencies.mjs household
       - name: Install Household WebKit
-        run: pnpm --dir diary-worker exec playwright install webkit
+        # The WebKit bundled with Playwright 1.56.1 can crash when reloading after pushState.
+        run: node diary-worker/node_modules/playwright-webkit/cli.js install webkit
       - name: Household macOS WebKit regression
         timeout-minutes: 5
         env:
           TROOM_BROWSER: webkit
+          PLAYWRIGHT_PACKAGE: playwright-webkit
           TROOM_TRACE_DIR: tmp/verify-artifacts/household-webkit-macos
           CI: 'true'
         run: |
