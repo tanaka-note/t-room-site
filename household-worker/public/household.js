@@ -106,6 +106,7 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
     document.querySelector('#category-edit-form [name=parentId]').replaceChildren();
     $('maintenance-summary').textContent='';$('maintenance-apply').hidden=true;
     nav.reset();for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+    clearCategoryDetail();
     for(const form of document.querySelectorAll('#app-view form,dialog form'))form.reset();
     for(const input of document.querySelectorAll('#app-view input:not([type=checkbox]),#app-view textarea,dialog input:not([type=checkbox]),dialog textarea')){input.value='';input.setCustomValidity('');}
     for(const e of editors.values()){e.initial='';e.id=e.requestId=null;e.expectedRevision=0;e.form.dataset.troomDirty='false';}
@@ -206,7 +207,61 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
     const label=el('span',undefined,'category-label'),mark=el('span',undefined,'category-mark');
     mark.setAttribute('aria-hidden','true');label.append(mark,el('span',name));return label;
   }
-  function renderCategorySummary(groups,income,expense){
+  const categoryDetailDialog=$('category-detail-dialog');
+  const categoryDetailRows=$('category-detail-rows');
+  const categoryDetailScroll=$('category-detail-scroll');
+  const categoryDetailMore=$('category-detail-more');
+  let categorySummary,categoryDetail;
+
+  function clearCategoryDetail(){
+    categoryDetail=null;
+    categoryDetailRows.replaceChildren();
+    for(const id of ['category-detail-path','category-detail-title','category-detail-count','category-detail-total'])$(id).textContent='';
+    categoryDetailMore.hidden=true;
+  }
+  function renderCategoryDetail(selection){
+    if(!session||selection.criteria!==categorySummary?.criteria)return false;
+    const group=categorySummary.groups.get(selection.majorId);
+    const child=group?.children.get(selection.minorId);
+    if(!child)return false;
+
+    categoryDetail=selection;
+    const type=group.type==='income'?'収入':'支出';
+    $('category-detail-path').textContent=group.name===type?type:type+' / '+group.name;
+    $('category-detail-title').textContent=child.name+'の明細';
+    $('category-detail-count').textContent=categorySummary.periodLabel+'・'+child.entries.length+'件';
+    $('category-detail-total').textContent=money(child.total);
+    const fragment=document.createDocumentFragment();
+    for(const entry of child.entries.slice(0,selection.limit)){
+      const row=el('tr');
+      row.dataset.id=entry.id;
+      cell(row,entry.date);
+      const content=cell(row);
+      content.append(el('span',entry.description||'（未入力）'));
+      if(entry.notes)content.append(el('div',entry.notes,'muted small category-detail-note'));
+      cell(row,money(entry.amount),'numeric');
+      fragment.append(row);
+    }
+    categoryDetailRows.replaceChildren(fragment);
+    categoryDetailMore.hidden=child.entries.length<=selection.limit;
+    return true;
+  }
+  nav.register('category-detail-dialog',{
+    capture:()=>categoryDetail,
+    restore:renderCategoryDetail,
+    scrollRoots:()=>[categoryDetailScroll],
+    onClose:()=>{
+      const trigger=categorySummary?.groups.get(categoryDetail?.majorId)?.children.get(categoryDetail?.minorId)?.trigger;
+      clearCategoryDetail();
+      const group=trigger?.closest('details');
+      (group?.open?trigger:group?.querySelector('summary'))?.focus({preventScroll:true});
+    },
+  });
+  categoryDetailMore.onclick=()=>{
+    if(categoryDetail)renderCategoryDetail({...categoryDetail,limit:categoryDetail.limit+200});
+  };
+  function renderCategorySummary(groups,income,expense,criteria,periodLabel){
+    categorySummary={groups,criteria,periodLabel};
     const root=$('category-summary'),openGroups=new Set([...root.querySelectorAll('details[open]')].map(n=>n.dataset.categoryId));
     const byAmount=(a,b)=>Number(a.name.startsWith('その他'))-Number(b.name.startsWith('その他'))||b.total-a.total||a.name.localeCompare(b.name,'ja');
     root.replaceChildren();
@@ -220,7 +275,22 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
         const details=el('details',undefined,'category-stat'),summary=el('summary');details.dataset.type=type;details.dataset.category=group.name;details.dataset.categoryId=group.id;
         details.open=openGroups.has(group.id);summary.append(categoryLabel(group.name),el('strong',money(group.total)));details.append(summary);
         const list=el('ul',undefined,'category-breakdown');list.setAttribute('aria-label',`${group.name}の内訳`);
-        for(const child of [...group.children.values()].sort(byAmount)){const row=el('li');row.append(categoryLabel(child.name),el('span',money(child.total),'numeric'));list.append(row);}
+        for(const [minorId,child] of [...group.children].sort(([,a],[,b])=>byAmount(a,b))){
+          const row=el('li');
+          const trigger=button(undefined,()=>{
+            if(busy||categoryDetailDialog.open)return;
+            const selection={majorId:group.id,minorId,criteria,limit:200};
+            if(!renderCategoryDetail(selection))return;
+            categoryDetailScroll.scrollTop=0;
+            trigger.focus({preventScroll:true});
+            if(!nav.open('category-detail-dialog'))clearCategoryDetail();
+          },'category-detail-trigger');
+          trigger.setAttribute('aria-haspopup','dialog');
+          trigger.append(categoryLabel(child.name),el('span',money(child.total),'numeric'));
+          child.trigger=trigger;
+          row.append(trigger);
+          list.append(row);
+        }
         details.append(list);section.append(details);
       }
       root.append(section);
@@ -271,8 +341,10 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
         const name=c?.major.name||'その他',key=c?.major.id||t.type;
         if(!groups.has(key))groups.set(key,{id:key,name,type:t.type,total:0,children:new Map()});
         const group=groups.get(key),childKey=c?.minor.id||'other';group.total+=t.amount;
-        if(!group.children.has(childKey))group.children.set(childKey,{name:c?.minor.name||'その他',total:0});
-        group.children.get(childKey).total+=t.amount;
+        if(!group.children.has(childKey))group.children.set(childKey,{name:c?.minor.name||'その他',total:0,entries:[]});
+        const child=group.children.get(childKey);
+        child.total+=t.amount;
+        child.entries.push(t);
       }
       if(t.type!==entryType||index++>=visibleEntries)continue;
       const tr=el('tr');tr.dataset.id=t.id;cell(tr,t.date);cell(tr,t.description||'（未入力）','description');cell(tr,legacy?'過去の振替（集計外）':(c?.major.name||'その他')+' / '+(c?.minor.name||'その他'));cell(tr,(t.type==='income'?'＋':t.type==='expense'?'−':'')+money(t.amount),'numeric');cell(tr,t.notes,'notes');
@@ -287,7 +359,9 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
     $('net-month-over-month').textContent = balanceDifference(net, priorMonthNet);
     $('net-year-over-year').textContent = balanceDifference(net, priorYearNet);
     $('net-year-to-date').textContent = money(net + earlierMonthsNet);
-    $('empty-entries').hidden=entryCount>0;$('entry-count').textContent=rows.length+'件';renderCategorySummary(groups,income,expense);
+    $('empty-entries').hidden=entryCount>0;$('entry-count').textContent=rows.length+'件';
+    const periodLabel=yearMode?selectedYear+'年':period.replace('-','年')+'月';
+    renderCategorySummary(groups,income,expense,JSON.stringify([prefix,query,parentFilter]),periodLabel);
   }
   function renderAccounts(){const root=$('accounts');root.replaceChildren();let total=0;for(const a of [...data.accounts].sort((a,b)=>totals(b)-totals(a))){total+=totals(a);const card=el('article',undefined,'panel account-card'),header=el('header'),title=el('div');title.append(el('h3',a.name),el('span',a.type,'muted small'));header.append(title);if(session?.role==='owner')header.append(button('編集',()=>openAccount(a)));card.append(header,el('p',money(totals(a)),'total'),el('p',a.balances?.length?`${a.balances.at(-1).date} 時点`:'基準日未入力','muted small'));for(const i of a.items){const row=el('div',undefined,'item');row.append(el('span',i.name),el('strong',money(i.amount)));card.append(row);}root.append(card);}$('current-assets').textContent=money(total);$('empty-accounts').hidden=data.accounts.length>0;}
   function points(){return assetPoints;}
