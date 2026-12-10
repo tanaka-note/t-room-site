@@ -1,4 +1,4 @@
-import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
+import {categoryCatalog,categoryDeleteReason,DEPRECIATION_ACCOUNT_ID,isAccountListArchived} from './household-domain.mjs';
 
 (() => {
   'use strict';
@@ -363,7 +363,67 @@ import {categoryCatalog,categoryDeleteReason} from './household-domain.mjs';
     const periodLabel=yearMode?selectedYear+'年':period.replace('-','年')+'月';
     renderCategorySummary(groups,income,expense,JSON.stringify([prefix,query,parentFilter]),periodLabel);
   }
-  function renderAccounts(){const root=$('accounts');root.replaceChildren();let total=0;for(const a of [...data.accounts].sort((a,b)=>totals(b)-totals(a))){total+=totals(a);const card=el('article',undefined,'panel account-card'),header=el('header'),title=el('div');title.append(el('h3',a.name),el('span',a.type,'muted small'));header.append(title);if(session?.role==='owner')header.append(button('編集',()=>openAccount(a)));card.append(header,el('p',money(totals(a)),'total'),el('p',a.balances?.length?`${a.balances.at(-1).date} 時点`:'基準日未入力','muted small'));for(const i of a.items){const row=el('div',undefined,'item');row.append(el('span',i.name),el('strong',money(i.amount)));card.append(row);}root.append(card);}$('current-assets').textContent=money(total);$('empty-accounts').hidden=data.accounts.length>0;}
+  async function setAccountArchived(account, listArchived, trigger) {
+    if (busy || session?.role !== 'owner') return;
+    const generation = sessionGeneration;
+    let focusTarget = trigger;
+    $('message').textContent = '';
+    setBusy(true);
+    try {
+      await mutate('account.archive', {id:account.id, listArchived});
+      currentGeneration(generation);
+      if (listArchived) $('account-archive').open = true;
+      const list = $(listArchived ? 'archived-accounts' : 'accounts');
+      focusTarget = list.querySelector('.account-archive-action');
+      $('message').textContent = listArchived ? '口座をアーカイブしました。' : '口座を一覧に戻しました。';
+    } catch (error) {
+      report(error, 'message', generation);
+    } finally {
+      if (generation === sessionGeneration) {
+        setBusy(false);
+        focusTarget?.focus();
+      }
+    }
+  }
+  function renderAccounts() {
+    const activeList = $('accounts'), archiveList = $('archived-accounts'), archive = $('account-archive');
+    activeList.replaceChildren();
+    archiveList.replaceChildren();
+    let total = 0;
+    for (const account of [...data.accounts].sort((a,b)=>totals(b)-totals(a))) {
+      const balance = totals(account), archived = isAccountListArchived(account);
+      total += balance;
+      const card = el('article', undefined, 'panel account-card'), header = el('header'), title = el('div');
+      title.append(el('h3', account.name), el('span', account.type, 'muted small'));
+      header.append(title);
+      if (session?.role === 'owner') {
+        const actions = el('div', undefined, 'actions');
+        actions.append(button('編集', () => openAccount(account)));
+        if (account.id === DEPRECIATION_ACCOUNT_ID) {
+          const label = archived ? '口座一覧に戻す' : 'アーカイブする';
+          actions.append(button(label, event => setAccountArchived(account, !archived, event.currentTarget), 'account-archive-action'));
+        }
+        header.append(actions);
+      }
+      card.append(header, el('p', money(balance), 'total'),
+        el('p', account.balances?.length ? `${account.balances.at(-1).date} 時点` : '基準日未入力', 'muted small'));
+      for (const item of account.items) {
+        const row = el('div', undefined, 'item');
+        row.append(el('span', item.name), el('strong', money(item.amount)));
+        card.append(row);
+      }
+      (archived ? archiveList : activeList).append(card);
+    }
+    $('current-assets').textContent = money(total);
+    const empty = $('empty-accounts');
+    empty.hidden = activeList.childElementCount > 0;
+    empty.textContent = data.accounts.length ? '通常の口座一覧に表示する口座はありません。' : '口座を作成して、残高を入力してください。';
+    const archiveCount = archiveList.childElementCount;
+    $('account-archive-count').textContent = `${archiveCount}件`;
+    $('empty-archived-accounts').hidden = archiveCount > 0;
+    archive.hidden = !data.accounts.some(account => account.id === DEPRECIATION_ACCOUNT_ID);
+    if (archive.hidden) archive.open = false;
+  }
   function points(){return assetPoints;}
   assetChart=TRoomAssetChart.create({root:$('chart'),month:$('chart-month'),value:$('chart-value'),change:$('chart-change'),live:$('chart-live')});
   function renderAssets(){
