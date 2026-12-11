@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyData,mutateData,assetHistory,backup,restoreInput,snapshotInput,jstDate} from '../src/domain.js';
+import {emptyData,mutateData,assetHistory,backup,restoreInput,snapshotInput,jstDate,DEPRECIATION_ACCOUNT_ID,isAccountListArchived} from '../src/domain.js';
 import {fixture} from './fixture.js';
 
 const account = () => ({id:crypto.randomUUID(),name:'Synthetic bank',type:'bank',items:[{id:crypto.randomUUID(),name:'Deposit',amount:100}]});
@@ -26,6 +26,37 @@ test('account saves retire archiving while preserving dated balances and legacy 
   assert.deepEqual(next.accounts.find(row=>row.id===a.id),data.accounts[0]);
   const created=save(emptyData(),{...account(),archived:true},'2026-10-01',0);
   assert.equal(created.accounts[0].archived,false);
+});
+
+test('list archive and restore preserve negative balances, past totals, and backup compatibility',()=>{
+  const bank=account(), depreciation={...account(),id:DEPRECIATION_ACCOUNT_ID,name:'減価償却'};
+  const namesake={...account(),name:depreciation.name,archived:true};
+  let original=save(emptyData(),bank,'2026-09-27',100000);
+  original=save(original,depreciation,'2026-10-01',-25000);
+  original=save(original,depreciation,'2026-11-01',-10000);
+  original.accounts.push(namesake);
+  original.historical.push({id:'2026-09',month:'2026-09',date:'2026-09-30',total:80000,
+    accounts:[{id:bank.id,name:bank.name,amount:80000}],source:'moneyforward',notes:''});
+  const currentTotal=data=>data.accounts.reduce((sum,row)=>sum+row.items.reduce((balance,item)=>balance+item.amount,0),0);
+  const points=assetHistory(original,'2026-12-10');
+  assert.deepEqual(points.map(point=>point.total),[80000,75000,90000,90000]);
+  assert.deepEqual(original.accounts.filter(isAccountListArchived).map(row=>row.id),[depreciation.id]);
+
+  let state=original;
+  for (const archived of [false,true,false]) {
+    state=mutateData(state,'account.archive',{id:depreciation.id,listArchived:archived});
+    state=restoreInput(backup(state));
+    const row=state.accounts.find(row=>row.id===depreciation.id);
+    const {listArchived,...accountData}=row;
+    assert.equal(listArchived,archived);assert.equal(isAccountListArchived(row),archived);
+    assert.deepEqual(accountData,original.accounts.find(row=>row.id===depreciation.id));
+    assert.deepEqual(state.accounts.filter(row=>row.id!==depreciation.id),original.accounts.filter(row=>row.id!==depreciation.id));
+    assert.equal(currentTotal(state),currentTotal(original));
+    assert.deepEqual(assetHistory(state,'2026-12-10'),points);
+  }
+  const edited=save(state,depreciation,'2026-11-01',-10000);
+  assert.equal(isAccountListArchived(edited.accounts.find(row=>row.id===depreciation.id)),false);
+  assert.throws(()=>mutateData(state,'account.archive',{id:namesake.id,listArchived:true}),/アーカイブする口座/);
 });
 
 test('month-end uses each account latest preceding date, carries forward and never uses the following month',()=>{

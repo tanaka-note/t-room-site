@@ -4,11 +4,18 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {encryptedFixture} from './encryption-fixture.mjs';
 import {keyBundle,publicKey} from '../src/keys.js';
+import {mutateData} from '../src/domain.js';
 const require=createRequire(new URL('../../diary-worker/package.json',import.meta.url));
 const engine=require(process.env.PLAYWRIGHT_PACKAGE||'playwright')[process.env.TROOM_BROWSER||'chromium'];
 const f=await encryptedFixture();
 const now=new Date(),entryDate=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
-f.seed('Synthetic private browser entry',entryDate);
+let seeded=f.seed('Synthetic private browser entry',entryDate);
+const depreciation=seeded.accounts[0];
+for (const [date,amount] of [['2026-10-01',-25000],['2026-11-01',-35000]]) {
+  seeded=mutateData(seeded,'account.save',{...depreciation,asOf:date,items:[{...depreciation.items[0],amount}]});
+}
+f.sqlite.prepare("UPDATE household_records SET payload=? WHERE kind='accounts' AND id=? AND dataset_id=(SELECT active_dataset FROM household_state WHERE id='main')")
+  .run(JSON.stringify(seeded.accounts[0]),depreciation.id);
 // Exercise the reused T-Cloud PRF envelope and its non-extractable RSA cache
 // in Chromium and WebKit; actual WebAuthn is covered in Security's CDP test.
 globalThis.window=globalThis;await import('../../cloud-worker/public/crypto-vault.js');
@@ -81,6 +88,32 @@ try{
   assert.doesNotMatch(await page.locator('body').innerText(),/Synthetic private|Synthetic new encrypted/);
   keySharingGate=null;keySharingFailure=false;
   await page.locator('#login').click();await page.locator('#app-view').waitFor({state:'visible'});
+  await page.locator('[data-view=accounts]').click();
+  const active=page.locator('#accounts .account-card'), archived=page.locator('#archived-accounts .account-card');
+  const archiveSummary=page.locator('#account-archive-summary'), currentTotal=await page.locator('#current-assets').textContent();
+  assert.equal(await active.count(),0);
+  assert.equal(await archived.isVisible(),false);
+  assert.match(currentTotal,/35,000/);
+  await page.locator('[data-view=assets]').click();
+  const history=page.locator('#snapshots .numeric');
+  const amounts=await history.allTextContents();
+  assert.ok(amounts.some(value=>value.includes('25,000')));
+  await page.locator('[data-view=accounts]').click();
+  await archiveSummary.click();
+  await archived.getByRole('button',{name:'口座一覧に戻す',exact:true}).click();
+  await active.getByRole('heading',{name:'減価償却',exact:true}).waitFor({state:'visible'});
+  assert.equal(await page.locator('#account-archive-count').textContent(),'0件');
+  assert.equal(await page.locator('#empty-archived-accounts').isVisible(),true);
+  assert.equal(await page.locator('#current-assets').textContent(),currentTotal);
+  await page.reload();await active.getByRole('heading',{name:'減価償却',exact:true}).waitFor({state:'visible'});
+  await active.getByRole('button',{name:'アーカイブする',exact:true}).click();
+  await archived.getByRole('heading',{name:'減価償却',exact:true}).waitFor({state:'visible'});
+  assert.equal(await active.count(),0);
+  assert.equal(await page.locator('#account-archive-count').textContent(),'1件');
+  assert.equal(await page.locator('#current-assets').textContent(),currentTotal);
+  await page.locator('[data-view=assets]').click();
+  assert.deepEqual(await history.allTextContents(),amounts);
+  await page.locator('[data-view=transactions]').click();
   await page.locator('#add-entry').click();await page.locator('#entry-form [name=description]').fill('Synthetic new encrypted entry');
   await page.locator('#entry-form [name=amount]').fill('2468');await page.locator('#entry-form [type=submit]').click();
   await page.locator('#entry-dialog').waitFor({state:'hidden'});await page.getByText('Synthetic new encrypted entry',{exact:true}).waitFor({state:'visible'});

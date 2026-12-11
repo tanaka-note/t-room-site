@@ -17,6 +17,12 @@ export function amount(value, signed = false) {
 export const jstDate = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
 export const ASSET_START_MONTH = '2022-06';
 export const ACCOUNT_ASSET_PRIORITY_MONTH = '2026-10';
+export const DEPRECIATION_ACCOUNT_ID = 'a1df6478-920b-4766-9c09-f082b5fbf272';
+
+// The seed account starts in the archive even in older backups without this setting.
+export function isAccountListArchived(account) {
+  return account.id === DEPRECIATION_ACCOUNT_ID && account.listArchived !== false;
+}
 export function date(value) {
   const parsed = typeof value === 'string' ? new Date(`${value}T00:00:00Z`) : new Date(NaN);
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '1900-01-01' || value > '2199-12-31' || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) throw new HttpError(400, '日付を確認してください。');
@@ -211,6 +217,7 @@ export function accountInput(input) {
   const row = { id: uuid(input.id), name: text(input.name, 80, '口座名'), type: text(input.type || 'その他', 40, '口座の種類'), archived: input.archived === true,
     items: items.map(item => { const id = uuid(item?.id); if (seen.has(id)) throw new HttpError(400, '内訳が重複しています。'); seen.add(id); return { id, name: text(item.name, 80, '内訳名'), amount: amount(item.amount, true) }; }) };
   if (input.historyId) row.historyId = text(input.historyId, 100, '過去チャートの口座');
+  if (row.id === DEPRECIATION_ACCOUNT_ID && typeof input.listArchived === 'boolean') row.listArchived = input.listArchived;
   if (input.balances !== undefined) {
     if (!Array.isArray(input.balances) || input.balances.length > 3600) throw new HttpError(400, '残高履歴の件数を確認してください。');
     const dates = new Set();
@@ -322,11 +329,17 @@ export function mutateData(data, operation, value) {
     }
     next.transactions = next.transactions.filter(row=>row.id!==id);
   }
+  else if (operation === 'account.archive') {
+    const existing = next.accounts.find(account => account.id === DEPRECIATION_ACCOUNT_ID && account.id === value?.id);
+    if (!existing || typeof value.listArchived !== 'boolean') throw new HttpError(400, 'アーカイブする口座を確認してください。');
+    upsert(next.accounts, { ...existing, listArchived: value.listArchived });
+  }
   else if (operation === 'account.save') {
     const existing = next.accounts.find(a=>a.id===value?.id);
     if (value?.historyId && value.historyId !== existing?.historyId) throw new HttpError(400, '口座の対応付け機能は利用できません。');
     // Keep any legacy backup metadata intact; new account links are no longer accepted.
-    const row = accountInput({ ...value, archived: false, historyId: existing?.historyId, balances: existing?.balances || [] });
+    const row = accountInput({ ...value, archived: false, historyId: existing?.historyId,
+      balances: existing?.balances || [], listArchived: existing?.listArchived });
     const asOf = balanceDate(value?.asOf);
     const submitted = accountInput({ ...value, balances: undefined }).items;
     const balances = row.balances.filter(b=>b.date!==asOf);

@@ -173,3 +173,12 @@
 #category-order-list>li>span{min-width:0;overflow-wrap:anywhere}
 .category-order-actions{flex-shrink:0}
 .category-order-actions button{width:44px;padding:0}
+
+.account-archive{margin-top:24px;padding:0}
+.account-archive summary{min-height:44px;padding:12px 16px;cursor:pointer;font-weight:700}
+#account-archive-count{float:inline-end;font-weight:400}
+.account-archive-content{display:grid;gap:10px;border-top:1px solid var(--line);padding:12px 16px 16px}
+.account-archive-content p{margin:0}
+#archived-accounts:empty{display:none}
+.account-card header .actions{justify-content:flex-end;gap:6px}
+#archived-accounts .account-archive-action{background:#eef4ef}

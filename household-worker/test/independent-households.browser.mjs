@@ -6,7 +6,7 @@ export async function verifyIndependentHouseholds(browser,url,owner,chiharu){
   try{
     const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
     const before=await owner.state();
-    await page.goto(url+'#accounts');await page.locator('.account-card').first().getByRole('button',{name:'編集',exact:true}).click();
+    await page.goto(url+'#accounts');await page.locator('#account-archive-summary').click();await page.locator('#archived-accounts .account-card').first().getByRole('button',{name:'編集',exact:true}).click();
     await page.locator('#account-form [name=name]').fill('STALE-ORIGINAL-INPUT');
     // Simulate another tab replacing the login cookie, without relying on a
     // BroadcastChannel notification to protect the old tab's pending form.
@@ -17,7 +17,7 @@ export async function verifyIndependentHouseholds(browser,url,owner,chiharu){
     assert.deepEqual(await owner.state(),before);assert.equal((await chiharu.state()).revision,0);
     await page.reload();await page.locator('#app-view').waitFor({state:'visible'});
     assert.equal(await page.locator('#account-name').textContent(),'田中千晴');assert.equal(await page.locator('#access-mode').textContent(),'編集可能');
-    assert.equal(await page.locator('.account-card').count(),0);assert.ok(!(await page.locator('#app-view').textContent()).includes('減価償却'));
+    assert.equal(await page.locator('#account-archive').isVisible(),false);assert.equal(await page.locator('.account-card').count(),0);assert.ok(!(await page.locator('#app-view').textContent()).includes('減価償却'));
     await page.locator('[data-view=transactions]').click();await page.locator('#add-entry').click();
     await page.locator('#entry-form [name=amount]').fill('789');await page.locator('#entry-form [name=description]').fill('Independent Chiharu expense');
     await page.locator('#entry-form [type=submit]').click();await page.locator('#entry-dialog').waitFor({state:'hidden'});
