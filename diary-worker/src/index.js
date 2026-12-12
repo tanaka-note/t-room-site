@@ -1795,11 +1795,8 @@ async function readMeta(env, session) {
 async function createEntry(request, env, session) {
   const body = await readJson(request, 1500000);
   const status = normalizeEntryStatus(body.status);
-  const pendingPhotoSave = await validatePendingPhotoSave(body, env, session);
-  const input = validateEntryInput(body, {
-    draft: status === "draft",
-    allowEmptyContent: pendingPhotoSave
-  });
+  await validatePendingPhotoSave(body, env, session);
+  const input = validateEntryInput(body, { draft: status === "draft" });
   const suppliedRequestId = body.requestId == null || body.requestId === ""
     ? null
     : normalizeEntryRequestId(body.requestId);
@@ -1839,11 +1836,8 @@ async function createEntry(request, env, session) {
 async function updateEntry(id, request, env, session) {
   const body = await readJson(request, 1500000);
   const targetStatus = normalizeEntryStatus(body.status);
-  const pendingPhotoSave = await validatePendingPhotoSave(body, env, session);
-  const input = validateEntryInput(body, {
-    draft: targetStatus === "draft",
-    allowEmptyContent: pendingPhotoSave
-  });
+  await validatePendingPhotoSave(body, env, session);
+  const input = validateEntryInput(body, { draft: targetStatus === "draft" });
   const revision = Number(body.revision);
   if (!Number.isInteger(revision) || revision < 1) {
     return json({ error: "編集情報が不足しています。再読み込みしてください。" }, 400);
@@ -2277,13 +2271,13 @@ function appendAtomicityTestFailure(statements, request, env, stage) {
 
 async function validatePendingPhotoSave(body, env, session) {
   const photoIds = parsePhotoIdList(body.pendingPhotoIds);
-  if (!photoIds.length) return false;
+  if (!photoIds.length) return;
   const uploadSessionId = String(body.photoUploadSessionId || "").toLowerCase();
   if (!isUuid(uploadSessionId)) throw new HttpError(400, "画像の一時保存情報を確認できませんでした。");
   const uploadSession = await readOwnedPhotoUploadSession(uploadSessionId, env, session);
   if (uploadSession.status === "committed") {
     const committedIds = parsePhotoIdList(uploadSession.committed_photo_ids);
-    if (JSON.stringify(committedIds) === JSON.stringify(photoIds)) return true;
+    if (JSON.stringify(committedIds) === JSON.stringify(photoIds)) return;
     throw new HttpError(409, "画像の一時保存情報は別の内容で確定済みです。");
   }
   if (uploadSession.status !== "active" || Date.parse(uploadSession.expires_at) <= Date.now()) {
@@ -2297,7 +2291,6 @@ async function validatePendingPhotoSave(body, env, session) {
   if (Number(staged?.count || 0) !== photoIds.length) {
     throw new HttpError(409, "一部の画像アップロードが完了していません。");
   }
-  return true;
 }
 
 async function readSession(request, env) {

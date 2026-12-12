@@ -1,12 +1,12 @@
 /* Entry validation and public records are independent of storage and sessions. */
 export function createDiaryEntryDomain({ HttpError, basePath }) {
-  function validateEntryInput(body, { draft = false, allowEmptyContent = false } = {}) {
+  function validateEntryInput(body, { draft = false } = {}) {
     const entryDate = typeof body.entryDate === "string" ? body.entryDate.trim() : "";
     const title = typeof body.title === "string" ? body.title.trim() : "";
     const content = typeof body.content === "string" ? body.content.trim() : "";
     if (!isValidDate(entryDate)) throw new HttpError(400, "日付を確認してください。");
     if ((!draft && !title) || title.length > 200) throw new HttpError(400, "タイトルは1文字以上200文字以内で入力してください。");
-    if ((!draft && !allowEmptyContent && !content) || content.length > 200000) throw new HttpError(400, "本文は1文字以上20万文字以内で入力してください。");
+    if (content.length > 200000) throw new HttpError(400, "本文は20万文字以内で入力してください。");
     const rawTags = Array.isArray(body.tags) ? body.tags : [];
     const tags = [...new Set(rawTags.map(normalizeTag).filter(Boolean))];
     if (tags.length > 100 || tags.some((tag) => tag.length > 30)) {
