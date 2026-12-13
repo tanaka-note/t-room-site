@@ -92,9 +92,51 @@ test("all service login and resume success paths await synchronous Security deli
   for (const relative of ["../../cloud-worker/src/index.js", "../../diary-worker/src/index.js", "../../billing-worker/src/index.js"]) {
     const source = await readFile(new URL(relative, import.meta.url), "utf8");
     assert.doesNotMatch(source, /eventType\s*:\s*["']password_login_success["']/);
-    for (const event of ["password_login_failure", "passkey_login_success", "session_resume"]) {
+    const events = ["password_login_failure", "session_resume"];
+    // The Billing handoff is covered by the response-timing test below.
+    if (!relative.includes("billing-worker")) events.push("passkey_login_success");
+    for (const event of events) {
       const synchronousAudit = new RegExp(`await\\s+recordSecurityAudit\\s*\\(\\s*env\\s*,\\s*request\\s*,\\s*\\{[^{}]*\\beventType\\s*:\\s*["']${event}["']`);
       assert.match(source, synchronousAudit, `${relative}: ${event} must await Security delivery`);
     }
+  }
+});
+
+test("Billing passkey handoff waits for Security audit delivery before responding", async () => {
+  const { fixture } = await import("./password-login-audit-fixture.mjs");
+  const billing = fixture("billing");
+  const auditStarted = Promise.withResolvers();
+  const finishAudit = Promise.withResolvers();
+  billing.env.SECURITY.redeemHandoff = async () => ({
+    identityId: "audit-fixture",
+    credentialId: "fixture-credential",
+    serviceLinkId: "fixture-link",
+    serviceAccountId: billing.accountId,
+    sessionEpoch: 1
+  });
+  billing.env.SECURITY.passkeyRollingSession = async ({ service, action }) => ({
+    valid: service === "billing" && action === "register"
+  });
+  billing.env.SECURITY.recordAuditEvent = async (event) => {
+    auditStarted.resolve(event);
+    await finishAudit.promise;
+  };
+
+  let responded = false;
+  const response = billing.request("passkey/handoff", { handoffToken: "audit-fixture" }).then((result) => {
+    responded = true;
+    return result;
+  });
+  try {
+    const event = await Promise.race([auditStarted.promise, response.then(() => null)]);
+    assert.equal(event?.eventType, "passkey_login_success");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(responded, false, "handoff response must wait for the audit RPC to finish");
+    finishAudit.resolve();
+    assert.equal((await response).status, 200);
+    assert.equal(billing.queued.length, 0);
+  } finally {
+    finishAudit.resolve();
+    await response.finally(() => billing.close());
   }
 });
