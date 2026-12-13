@@ -47,7 +47,8 @@ const currentAuditEvents = {
   entry_deleted: "請求情報を削除",
   settlement_created: "精算情報を作成",
   settlement_updated: "精算情報を更新",
-  settlement_deleted: "精算情報を削除"
+  settlement_deleted: "精算情報を削除",
+  diary_hdd_device_registered: "日記の写真を保存するHDD端末を登録"
 };
 
 test("all current Security audit event types have natural Japanese labels", () => {
