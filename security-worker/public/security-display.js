@@ -51,6 +51,7 @@
     ["tcloud_folder_key_delegated", "T-Cloudフォルダ鍵を委譲", "T-Cloud"],
     ["tcloud_setup_resumed", "T-Cloudのパスキー利用準備を再開", "T-Cloud"],
     ["tcloud_key_delegated", "T-Cloudのフォルダ利用を許可", "T-Cloud"],
+    ["diary_hdd_device_registered", "日記の写真を保存するHDD端末を登録", "日記"],
     ["entry_created", "請求情報を作成", "請求書"],
     ["entry_updated", "請求情報を更新", "請求書"],
     ["entry_deleted", "請求情報を削除", "請求書"],
