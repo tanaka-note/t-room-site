@@ -188,6 +188,15 @@ try {
   });
   await page.goto(origin + "/diary/");
   await page.waitForFunction(() => window.encryptionFixtureReady === true);
+  const titleOnly = "BROWSER_CANARY_EMPTY_ENTRY";
+  await page.click("#new-entry-button");
+  await page.fill("#entry-title", titleOnly);
+  await page.click("#save-entry-button");
+  await page.locator("#entry-list [data-entry-id]").filter({ hasText: titleOnly }).click();
+  await page.waitForSelector("#entry-dialog[open]");
+  assert.equal(await page.locator("#detail-content").innerText(), "");
+  await page.click('[data-close-dialog="entry-dialog"]');
+
   await page.click("#new-entry-button");
   await page.fill("#entry-title", "BROWSER_CANARY_TITLE");
   await page.locator("#entry-content").fill("BROWSER_CANARY_BODY 公園 お弁当");
@@ -293,6 +302,7 @@ try {
   const result = {
     checks: [
       "current UI create/detail/favorite",
+      "publish and open a title-only entry",
       "ciphertext HTTP/SQLite/IndexedDB",
       "nested plaintext cache rejection",
       "session revocation",

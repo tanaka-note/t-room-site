@@ -2465,13 +2465,13 @@ var parseRecord = (row) => row ? {
 
 // diary-worker/src/entry-domain.js
 function createDiaryEntryDomain({ HttpError, basePath }) {
-  function validateEntryInput(body, { draft = false, allowEmptyContent = false } = {}) {
+  function validateEntryInput(body, { draft = false } = {}) {
     const entryDate = typeof body.entryDate === "string" ? body.entryDate.trim() : "";
     const title = typeof body.title === "string" ? body.title.trim() : "";
     const content = typeof body.content === "string" ? body.content.trim() : "";
     if (!isValidDate(entryDate)) throw new HttpError(400, "\u65E5\u4ED8\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
     if (!draft && !title || title.length > 200) throw new HttpError(400, "\u30BF\u30A4\u30C8\u30EB\u306F1\u6587\u5B57\u4EE5\u4E0A200\u6587\u5B57\u4EE5\u5185\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
-    if (!draft && !allowEmptyContent && !content || content.length > 2e5) throw new HttpError(400, "\u672C\u6587\u306F1\u6587\u5B57\u4EE5\u4E0A20\u4E07\u6587\u5B57\u4EE5\u5185\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
+    if (content.length > 2e5) throw new HttpError(400, "\u672C\u6587\u306F20\u4E07\u6587\u5B57\u4EE5\u5185\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
     const rawTags = Array.isArray(body.tags) ? body.tags : [];
     const tags = [...new Set(rawTags.map(normalizeTag).filter(Boolean))];
     if (tags.length > 100 || tags.some((tag) => tag.length > 30)) {

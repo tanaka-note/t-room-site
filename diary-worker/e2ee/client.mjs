@@ -795,10 +795,7 @@ export class EncryptedDiaryClient {
     if (current && body.revision !== current.row.revision)
       throw new InputError(409, "RevisionConflict");
     const state = body.status === "draft" ? "draft" : "published";
-    const valid = domain.validateEntryInput(body, {
-      draft: state === "draft",
-      allowEmptyContent: (body.pendingPhotoIds || []).length > 0,
-    });
+    const valid = domain.validateEntryInput(body, { draft: state === "draft" });
     const creation = !id && body.requestId ? await creationIdentity(this.actor,this.household,body.requestId,
       {state,...valid,pendingPhotoIds:body.pendingPhotoIds||[],photoUploadSessionId:body.photoUploadSessionId||null}) : null;
     if(creation&&this.records.has(creation.id)){

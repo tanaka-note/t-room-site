@@ -17,14 +17,22 @@ test('entry and photo identifiers accept v4 and stable migration v5, with RFC va
   }
 });
 
-test('published entries normalize tags and reject invalid dates, weather and empty text', () => {
+test('published entries require a title and accept an empty body', () => {
+  const titleOnly = { entryDate: valid.entryDate, title: ' 日記 ', content: '' };
+  assert.equal(domain.validateEntryInput(titleOnly).title, '日記');
+  assert.equal(domain.validateEntryInput(titleOnly).content, '');
+  assert.equal(domain.validateEntryInput({ ...titleOnly, content: ' \n ' }).content, '');
+  invalid(() => domain.validateEntryInput({ ...titleOnly, title: ' \n ' }));
+  invalid(() => domain.validateEntryInput({ ...valid, title: '' }));
+  invalid(() => domain.validateEntryInput({ ...valid, content: 'a'.repeat(200001) }));
+  assert.equal(domain.validateEntryInput({ ...valid, title: '', content: '' }, { draft: true }).content, '');
+});
+
+test('entries normalize tags and reject invalid dates, weather and tags', () => {
   assert.deepEqual(domain.validateEntryInput(valid).tags, ['写真', '旅行']);
   invalid(() => domain.validateEntryInput({ ...valid, entryDate: '2026-02-30' }));
   invalid(() => domain.validateEntryInput({ ...valid, weather: 'unknown' }));
-  invalid(() => domain.validateEntryInput({ ...valid, title: '' }));
-  invalid(() => domain.validateEntryInput({ ...valid, content: '' }));
   invalid(() => domain.validateEntryInput({ ...valid, tags: ['a'.repeat(31)] }));
-  assert.equal(domain.validateEntryInput({ ...valid, title: '', content: '' }, { draft: true }).content, '');
 });
 
 test('rich text rejects overlapping ranges and unsupported colors', () => {
