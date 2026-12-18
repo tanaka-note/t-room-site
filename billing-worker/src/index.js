@@ -117,7 +117,7 @@ async function handleApi(request, env, url, path, context, getSession) {
       accountName: session?.accountName || null,
       accountDisplayName: session ? accountDisplayName({ service: "billing", accountId: session.accountId, role: session.role }, `${session.accountName}${session.role === "owner" ? "（管理者）" : ""}`) : null,
       authMethod: session?.authMethod || null,
-      ...(encryption?.activated_at ? { encrypted: true } : {})
+      ...(encryption?.activated_at ? { encrypted: true, keySession: await billingDeviceSession(session, env) } : {})
     });
   }
 
@@ -141,8 +141,13 @@ async function handleApi(request, env, url, path, context, getSession) {
     const account = await env.DB.prepare("SELECT id, display_name, role, session_version, is_active FROM billing_accounts WHERE id = ?").bind(handoff.serviceAccountId).first();
     if (!account?.is_active) throw new HttpError(403, "請求書管理の連携先アカウントを確認できません。");
     const policy = sessionPolicy(env, "passkey");
-    const sessionId = crypto.randomUUID();
-    const token = await createSessionToken(account, policy.ttlSeconds, env, {
+    const startedAt = new Date().toISOString();
+    const issuedAt = Math.floor(Date.parse(startedAt) / 1000);
+    const expiresAt = issuedAt + policy.ttlSeconds;
+    const session = {
+      accountId: account.id,
+      role: account.role,
+      accountVersion: Number(account.session_version),
       identityId: handoff.identityId,
       credentialId: handoff.credentialId,
       serviceLinkId: handoff.serviceLinkId,
@@ -150,24 +155,29 @@ async function handleApi(request, env, url, path, context, getSession) {
       passkeySessionEpoch: handoff.sessionEpoch,
       authMethod: "passkey",
       rollingSessionVersion: ROLLING_SESSION_VERSION,
-      sessionId,
-      startedAt: new Date().toISOString()
-    });
+      sessionId: crypto.randomUUID(),
+      issuedAt,
+      startedAt
+    };
+    const token = await createSessionToken(account, policy.ttlSeconds, env, session);
     const headers = new Headers({ "Set-Cookie": sessionCookie(token, policy, url.protocol === "https:") });
     await Promise.all([
       writeAudit(env, { eventType: "passkey_login_success", actorAccountId: account.id, targetAccountId: account.id }),
-      recordSecurityAudit(env, request, { service: "billing", eventType: "passkey_login_success", outcome: "success", identityId: handoff.identityId, serviceLinkId: handoff.serviceLinkId, serviceAccountId: account.id, role: account.role, authMethod: "passkey", sessionId, credentialId: handoff.credentialId, expiresAt: Math.floor(Date.now() / 1000) + policy.ttlSeconds, startedAt: new Date().toISOString(), sessionVersion: billingSessionVersion(env, account.session_version), passkeySessionEpoch: handoff.sessionEpoch })
+      recordSecurityAudit(env, request, { service: "billing", eventType: "passkey_login_success", outcome: "success", identityId: handoff.identityId, serviceLinkId: handoff.serviceLinkId, serviceAccountId: account.id, role: account.role, authMethod: "passkey", sessionId: session.sessionId, credentialId: handoff.credentialId, expiresAt, startedAt, sessionVersion: billingSessionVersion(env, account.session_version), passkeySessionEpoch: handoff.sessionEpoch })
     ]);
     return json({
       authenticated: true, role: account.role, accountId: account.id, accountName: account.display_name,
       accountDisplayName: accountDisplayName({ service: "billing", accountId: account.id, role: account.role }, `${account.display_name}${account.role === "owner" ? "（管理者）" : ""}`),
-      authMethod: "passkey", ...(env.BILLING_KEY_PREPARATION_ENABLED === "true" ? { prepareEncryptionKey: true } : {})
+      authMethod: "passkey", expiresAt, ...(env.BILLING_KEY_PREPARATION_ENABLED === "true" ? {
+        prepareEncryptionKey: true, keySession: await billingDeviceSession(session, env)
+      } : {})
     }, 200, headers);
   }
 
   if (path === "/api/logout" && request.method === "POST") {
     if (!validMutationRequest(request, url)) throw new HttpError(403, "不正なリクエストです。");
     const session = await getSession();
+    if (session) await assertBillingDeviceSession(request, session, env);
     if (session?.rollingSessionVersion != null && !(await serviceRollingSession(env, "billing", session, "end")).valid) throw new HttpError(503, "ログアウトを完了できませんでした。");
     if (session) {
       await writeAudit(env, { eventType: "logout", actorAccountId: session.accountId });
@@ -180,6 +190,7 @@ async function handleApi(request, env, url, path, context, getSession) {
 
   const session = await getSession();
   if (!session) throw new HttpError(401, "ログインが必要です。");
+  await assertBillingDeviceSession(request, session, env);
   if (request.method !== "GET" && !validMutationRequest(request, url)) {
     throw new HttpError(403, "不正なリクエストです。");
   }
@@ -553,6 +564,7 @@ async function serveAsset(request, env, url, path) {
     ["/billing-crypto.mjs", "/billing-crypto.mjs"],
     ["/billing-checkpoint-restore.mjs", "/billing-checkpoint-restore.mjs"],
     ["/billing-key-client.mjs", "/billing-key-client.mjs"],
+    ["/billing-device-keys.mjs", "/billing-device-keys.mjs"],
     ["/billing-encrypted-app.mjs", "/billing-encrypted-app.mjs"],
     ["/billing-migration-client.mjs", "/billing-migration-client.mjs"],
     ["/billing-finance.mjs", "/billing-finance.mjs"],
@@ -630,7 +642,7 @@ async function createSessionToken(account, maxAge, env, auth = {}) {
     ...(auth.rollingSessionVersion != null ? { rollingSessionVersion: auth.rollingSessionVersion } : {}),
     sessionId: auth.sessionId || crypto.randomUUID(),
     startedAt: Object.hasOwn(auth, "startedAt") ? (auth.startedAt || null) : new Date().toISOString(),
-    exp: sessionExpiresAt(Math.floor(Date.now() / 1000), sessionPolicyForAuthMethod(env, auth.authMethod, maxAge), auth.expiresAt)
+    exp: sessionExpiresAt(auth.issuedAt ?? Math.floor(Date.now() / 1000), sessionPolicyForAuthMethod(env, auth.authMethod, maxAge), auth.expiresAt)
   };
   if (payload.rollingSessionVersion === ROLLING_SESSION_VERSION && auth.expiresAt == null
     && !(await serviceRollingSession(env, "billing", payload, "register")).valid) throw new HttpError(503, "セッションを開始できませんでした。");
@@ -665,6 +677,20 @@ async function refreshAuthenticatedSession(request, response, env, url, path, ge
     const token = await createSessionToken(account, policy.ttlSeconds, env, { ...session, expiresAt });
     return sessionCookie(token, policy, url.protocol === "https:");
   });
+}
+
+async function billingDeviceSession(session, env) {
+  if (session?.authMethod !== "passkey" || !session.sessionId) return null;
+  return sign(JSON.stringify(["billing-device-v1", session.sessionId, session.startedAt,
+    session.identityId, session.credentialId, session.serviceLinkId, session.accountId, session.role,
+    billingSessionVersion(env, session.accountVersion), session.passkeySessionEpoch]), env.SESSION_SECRET);
+}
+
+async function assertBillingDeviceSession(request, session, env) {
+  const expected = request.headers.get("X-Billing-Session");
+  if (expected !== null && expected !== await billingDeviceSession(session, env)) {
+    throw new HttpError(401, "ログイン状態が変わりました。パスキーでログインし直してください。");
+  }
 }
 
 async function sign(value, secret) {
