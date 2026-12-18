@@ -200,8 +200,9 @@
   height: 34px;
   min-height: 34px;
   padding: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid rgba(31, 41, 51, 0.12);
+  border-radius: 999px;
+  background: #f5f3ed;
   color: #325b8f;
   font-size: 22px;
   font-weight: 700;
