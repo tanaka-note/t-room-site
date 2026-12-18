@@ -50,7 +50,7 @@ export async function createPrivateNavigation(client,{storage=sessionStorage,his
       if (closed) return;
       if(typeof tag!=='string'||tag.length>100)throw new Error('InvalidTagRoute');routes.set(segment,tag);tags.set(tag,segment);
     }else if(segment&&!segment.startsWith('e_')) {
-      const tag=decodeURIComponent(segment),encoded=tags.get(tag);if(encoded)history.replaceState({},'',`/diary/tag/${encoded}/`);
+      const tag=decodeURIComponent(segment),encoded=tags.get(tag);if(encoded)history.replaceState(history.state,'',`/diary/tag/${encoded}/`);
     }
   }
   await prepareTags();

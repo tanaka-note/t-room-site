@@ -128,8 +128,15 @@ try{
   await page.keyboard.press('Escape');await page.locator('#entry-dialog').waitFor({state:'hidden'});
   await page.click('#camera-roll-button');
   await page.waitForFunction(()=>{const images=[...document.querySelectorAll('#camera-roll-grid img')];return images.length===2&&images.every(i=>i.naturalWidth>0);});
-  await page.keyboard.press('Escape');
+  await page.click(`#camera-roll-grid [data-photo-id="${newId}"]`);
+  await page.locator('#photo-viewer-dialog').waitFor({ state: 'visible' });
+  await page.click('#photo-open-entry');
+  await page.locator('#photo-viewer-dialog').waitFor({ state: 'hidden' });
   await page.locator('#camera-roll-dialog').waitFor({ state: 'hidden' });
+  await page.locator('#entry-dialog').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#detail-title').innerText(), 'Mixed photos');
+  await page.goBack();
+  await page.locator('#entry-dialog').waitFor({ state: 'hidden' });
   // The same image loader: near-viewport prefetch, concurrency and stale DOM protection.
   const bounds=await page.evaluate(async()=>{
     const {createPhotoImages}=await import('/diary/diary-photo-images.js');

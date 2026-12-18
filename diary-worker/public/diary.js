@@ -2,6 +2,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   const diaryStorage={getItem:key=>encryptionRuntime?encryptionRuntime.storage.getItem(key):window.sessionStorage.getItem(key),setItem:(key,value)=>encryptionRuntime?encryptionRuntime.storage.setItem(key,value):window.sessionStorage.setItem(key,value),removeItem:key=>encryptionRuntime?encryptionRuntime.storage.removeItem(key):window.sessionStorage.removeItem(key)};
   const diaryHistory=encryptionRuntime?{get state(){return encryptionRuntime.history.state;},get scrollRestoration(){return encryptionRuntime.history.scrollRestoration;},set scrollRestoration(value){encryptionRuntime.history.scrollRestoration=value;},replaceState:(...args)=>encryptionRuntime.history.replaceState(...args),back:()=>encryptionRuntime.history.back()}:window.history;
   let encryptedNavigationType=null,encryptedReferrer='',lastEncryptedSession=initialSession;
+  let encryptedNavigationPending = false;
   let encryptedRoute=location.pathname;
   let remoteRefreshPending=false,remoteRefreshRunning=false;
   // Keep the shared module on the same build URL as this app shell, including offline fallback.
@@ -15,6 +16,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   let photoViewer, photoViewerPromise;
   let photoSaver, photoSaverPromise;
   let viewerOpenRequest = 0;
+  let entryOpenController = null;
   const readingToolsReady = Promise.all([
     import(new URL(`diary-search.js${scriptUrl.search}`, scriptUrl).href),
     import(new URL(`diary-rich-text.js${scriptUrl.search}`, scriptUrl).href),
@@ -151,6 +153,8 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     headerScrollFrame: 0
   };
 
+  // Register before dialog history so its close callbacks can start a new read.
+  window.addEventListener("popstate", cancelEntryOpen);
   const dialogs = TroomDialogNavigation.create({ key: "troomDiaryDialogs" });
   let photoPickerReturnHandler = null;
   const elements = {
@@ -429,6 +433,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     document.addEventListener("click", rememberDiaryReturnViewFromNavigation, true);
     window.addEventListener("pageshow", restoreDiaryReturnViewFromPageCache);
     window.addEventListener("pagehide", () => {
+      cancelEntryOpen();
       if (isDiaryListRoute() && !elements.appView.hidden && !state.entriesAbortController) {
         storeDiaryReturnView("", { historyOnly: true });
       }
@@ -835,6 +840,10 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
       cancelInitialEntries();
       cancelPendingEntrySearch();
       state.activeHouseholdId = householdId;
+      if (encryptionRuntime && encryptedRoute !== location.pathname) {
+        encryptedRoute = location.pathname;
+        applyRouteState();
+      }
       updateDiaryReturnNavigation();
       clearArchive();
       clearTags();
@@ -870,6 +879,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   }
 
   function cancelPendingEntrySearch() {
+    cancelEntryOpen();
     cancelPositionRestoration();
     window.clearTimeout(state.searchTimer);
     state.searchTimer = null;
@@ -927,6 +937,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   }
 
   async function loadEntries(reset, bootstrap = false, returnEntryCount = 0, background = false) {
+    if (reset && !background) cancelEntryOpen();
     if (!bootstrap && !background) cancelPositionRestoration();
     const generation = sessionGeneration;
     window.clearTimeout(state.searchTimer);
@@ -983,6 +994,8 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
             return;
           }
           applyHouseholds(initial.households);
+          // The encrypted tag helper can canonicalize an old tag URL during bootstrap.
+          if (encryptionRuntime) encryptedRoute = location.pathname;
           preserveViewport(() => applyMeta(initial.meta));
           result = initial.entries;
         } else {
@@ -1063,7 +1076,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     resetHeaderVisibilityTracking();
   }
 
-  async function rememberDiaryReturnViewFromNavigation(event) {
+  function rememberDiaryReturnViewFromNavigation(event) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (!isDiaryListRoute() || elements.appView.hidden) return;
     const link = event.target.closest("a[href]");
@@ -1086,12 +1099,50 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     // The page defaults to no-referrer. Only these same-origin diary links
     // need their source path to validate the one-shot return handoff.
     link.referrerPolicy = "same-origin";
-    storeDiaryReturnView(destination.pathname);
-    if(encryptionRuntime){
-      event.preventDefault();await encryptionRuntime.flush();
-      if(isDiaryListPath(destination.pathname)){encryptedReferrer=location.pathname;encryptedNavigationType='forward';window.history.pushState({},'',destination.href);await openEncryptedRoute();}
-      else window.location.assign(destination.href);
+    if (encryptionRuntime) {
+      event.preventDefault();
+      void navigateEncryptedDiary(destination);
+    } else {
+      storeDiaryReturnView(destination.pathname);
     }
+  }
+
+  async function navigateEncryptedDiary(destination) {
+    if (encryptedNavigationPending) return;
+    encryptedNavigationPending = true;
+    const sourcePath = location.pathname;
+    const generation = sessionGeneration;
+    const listRoute = isDiaryListPath(destination.pathname);
+    cancelEntryOpen();
+    try {
+      // Leave the detail through its own history before navigating from a tag inside it.
+      if (listRoute && elements.entryDialog.open && !await closeEntryDialog()) return;
+      if (sourcePath !== location.pathname || generation !== sessionGeneration) return;
+      storeDiaryReturnView(destination.pathname);
+      await encryptionRuntime.flush();
+      if (sourcePath !== location.pathname || generation !== sessionGeneration) return;
+      if (listRoute) {
+        encryptedReferrer = sourcePath;
+        encryptedNavigationType = "forward";
+        window.history.pushState(diaryListHistoryState(), "", destination.href);
+        await openEncryptedRoute();
+      } else {
+        window.location.assign(destination.href);
+      }
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      encryptedNavigationPending = false;
+    }
+  }
+
+  function diaryListHistoryState() {
+    // Keep the dialog's base history and other owners' state. The search snapshot
+    // and the return token belong to the source list entry.
+    const historyState = { ...window.history.state };
+    delete historyState[RETURN_VIEW_HISTORY_KEY];
+    delete historyState[RETURN_NAVIGATION_KEY];
+    return historyState;
   }
 
   function storeDiaryReturnView(destinationPath = "", { historyOnly = false } = {}) {
@@ -1691,7 +1742,8 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     state.drafts = false;
     state.favoritePage = false;
     if (window.location.pathname !== `${BASE_PATH}/`) {
-      diaryHistory.replaceState({}, "", `${BASE_PATH}/`);
+      diaryHistory.replaceState(diaryListHistoryState(), "", `${BASE_PATH}/`);
+      encryptedRoute = location.pathname;
       applyRouteState();
     }
     updateFilterControls();
@@ -1716,14 +1768,25 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     }, version);
   }
 
+  function cancelEntryOpen() {
+    entryOpenController?.abort();
+    entryOpenController = null;
+  }
+
   async function openEntry(id) {
+    cancelEntryOpen();
+    const controller = new AbortController();
+    entryOpenController = controller;
     try {
-      const result = await api(`/entries/${id}`);
+      const result = await api(`/entries/${id}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       state.activeEntry = result.entry;
       renderEntryDetail(result.entry);
       dialogs.open("entry-dialog");
     } catch (error) {
-      showToast(error.message);
+      if (!controller.signal.aborted) showToast(error.message);
+    } finally {
+      if (entryOpenController === controller) entryOpenController = null;
     }
   }
 
@@ -2865,6 +2928,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
 
   function openEditor(entry = null) {
     if (!state.canManageEntries) return;
+    cancelEntryOpen();
     const isDraft = entry?.status === "draft";
     elements.editorMessage.textContent = "";
     elements.editorTitle.textContent = isDraft ? "下書きを編集" : (entry ? "日記を編集" : "新しい日記");
@@ -3196,6 +3260,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   }
 
   async function openCameraRoll() {
+    cancelEntryOpen();
     dialogs.open("camera-roll-dialog");
     elements.cameraRollDialog.scrollTop = 0;
     await loadCameraRoll();
@@ -4391,7 +4456,8 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
       const navigation = JSON.parse(storedNavigation || "null");
       const returnView = JSON.parse(diaryStorage.getItem(RETURN_VIEW_STORAGE_KEY) || "null");
       // Measure at navigation start so a slow bootstrap cannot expire a valid handoff.
-      const navigationAge = window.performance.timeOrigin - navigation?.savedAt;
+      const navigationStart = encryptionRuntime && encryptedNavigationType === "forward" ? Date.now() : window.performance.timeOrigin;
+      const navigationAge = navigationStart - navigation?.savedAt;
       if (newNavigation && navigation?.destinationPath === window.location.pathname
         && isDiaryListPath(navigation.sourcePath) && isDiaryReturnReferrer(navigation.sourcePath)
         && Number.isFinite(navigation.savedAt) && navigationAge >= 0 && navigationAge <= RETURN_NAVIGATION_MAX_AGE_MS

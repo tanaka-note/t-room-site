@@ -297,6 +297,7 @@ function entriesFixture({ count = 120, monthly = false, expanded = false, hook =
   };
   const load = new Function('state', 'elements', 'api', 'renders', `
     let sessionGeneration = 1, remoteRefreshPending = false;
+    let entryOpenController = null;
     const activeSessionContext = 'fixture', readingToolsReady = Promise.resolve();
     const window = { setTimeout, clearTimeout };
     const INITIAL_ENTRIES_TIMEOUT_MS = 45_000, encryptionRuntime = null;
@@ -306,6 +307,7 @@ function entriesFixture({ count = 120, monthly = false, expanded = false, hook =
     const sessionContext = () => 'fixture', applyHouseholds = () => {}, applyMeta = () => {};
     const preserveViewport = render => render(), renderEntries = () => renders.push(state.entries.map(e => e.id));
     const resetState = () => {}, showLogin = () => {}, showToast = () => {};
+    ${body('cancelEntryOpen')}
     ${body('cancelInitialEntries')}
     ${body('readInitialEntries')}
     ${body('isEntrySearch')}
@@ -399,6 +401,8 @@ function returnViewFixture() {
     const captureEntryListPosition = () => ({ scrollY: 640 });
     const captureTagListPosition = () => ({ scrollTop: 80 });
     const isDiaryListRoute = () => true;
+    let entryOpenController = null;
+    ${body('cancelEntryOpen')}
     ${body('storeDiaryReturnView')}
     ${body('isNewDiaryNavigation')}
     ${body('takeDiaryReturnView')}
