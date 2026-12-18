@@ -466,6 +466,12 @@ import {categoryCatalog,categoryDeleteReason,DEPRECIATION_ACCOUNT_ID,isAccountLi
   for(const b of document.querySelectorAll('[data-entry-type]'))b.onclick=()=>{if(busy||entryType===b.dataset.entryType)return;entryType=b.dataset.entryType;renderTransactions();};
   $('more-entries').onclick=()=>{visibleEntries+=200;renderTransactions();};
   $('period').value=today().slice(0,7);for(const id of ['period','period-mode','category-filter'])$(id).onchange=renderTransactions;$('search').oninput=renderTransactions;
+  $('search-clear').onclick = () => {
+    const search = $('search');
+    search.value = '';
+    renderTransactions();
+    search.focus({ preventScroll: true });
+  };
 
   const categoryForm=$('category-edit-form');
   const categoryTypeNames={income:'収入',expense:'支出'};
