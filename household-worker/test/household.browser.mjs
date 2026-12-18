@@ -60,7 +60,14 @@ try{
  await entry.waitFor({state:'hidden'});
  const clearBounds=await clearSearch.boundingBox();
  assert.ok(clearBounds.width>=34&&clearBounds.height>=34);
- const position={x:4,y:4};
+ const appearance=await clearSearch.evaluate(button=>{
+   const style=getComputedStyle(button);
+   return {background:style.backgroundColor,border:style.borderTopWidth,radius:style.borderTopLeftRadius};
+ });
+ assert.equal(appearance.background,'rgb(245, 243, 237)');
+ assert.equal(appearance.border,'1px');
+ assert.ok(parseFloat(appearance.radius)>=clearBounds.width/2);
+ const position={x:Math.floor(clearBounds.width/2),y:3};
  if(mobile)await clearSearch.tap({position});
  else await clearSearch.click({position});
  assert.equal(await search.inputValue(),'');
