@@ -91,7 +91,14 @@ async function createEncryptedDiary(session,authentication,startupProfile) {
     const reply=await request('/profile');
     if(reply.profile.actor.accountId!==expectedAccount||reply.profile.webAuthnCredentialId!==expectedCredential||reply.profile.household!==household||reply.profile.directory.value.generation!==client.directory.generation){client.lock();throw new Error('パスキーでログインし直してください。');}
     media.reset();resetFirstView();
-    navigation.close();if(/^\/diary\/tag\//.test(location.pathname))window.history.replaceState({},'','/diary/');client.records.clear();client.albumCache=null;client.revisionFloor.clear();client.sequence=undefined;client.profile={...client.profile,household};client.background=null;navigation=await createPrivateNavigation(client);
+    navigation.close();
+    if (/^\/diary\/tag\//.test(location.pathname)) {
+      const historyState = { ...window.history.state };
+      delete historyState.troomDiaryReturnView;
+      delete historyState.troomDiaryReturnNavigation;
+      window.history.replaceState(historyState, "", "/diary/");
+    }
+    client.records.clear();client.albumCache=null;client.revisionFloor.clear();client.sequence=undefined;client.profile={...client.profile,household};client.background=null;navigation=await createPrivateNavigation(client);
   }});
   await rememberTrustFloor({...pin,minimumGeneration:client.directory.generation},localStorage);
   let lastDeviceSave=0;

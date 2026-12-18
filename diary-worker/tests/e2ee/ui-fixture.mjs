@@ -25,6 +25,8 @@ export function uiFixtureApi(client, session) {
       };
     if (path === "/households") return households;
     if (path === "/meta") return client.meta();
+    if (path === "/photos/meta") return { months: [] };
+    if (path === "/photos") return { photos: [], hasMore: false };
     if (path === "/entries")
       return method === "POST"
         ? client.saveEntry(body)

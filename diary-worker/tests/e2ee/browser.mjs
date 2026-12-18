@@ -154,7 +154,9 @@ try {
     executablePath,
     args: ["--no-sandbox"],
   });
-  const context = await browser.newContext({ serviceWorkers: "block" });
+  const context = await browser.newContext({
+    serviceWorkers: "block", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
   await context.addInitScript(
     ({ profile, anchor, prf, session }) => {
       window.syntheticEncryptionFixture = { profile, anchor, prf, session };
@@ -200,6 +202,7 @@ try {
   await page.click("#new-entry-button");
   await page.fill("#entry-title", "BROWSER_CANARY_TITLE");
   await page.locator("#entry-content").fill("BROWSER_CANARY_BODY 公園 お弁当");
+  await page.fill("#entry-tags", "公園タグ");
   await page.click("#save-entry-button");
   await page.waitForFunction(() =>
     document
@@ -217,11 +220,122 @@ try {
   await page.click('[data-close-dialog="entry-dialog"]');
   await page.click("#favorites-link");
   await page.waitForSelector('#favorites-link[aria-current="page"]');
-  await page.waitForFunction(() => window.encryptionFixtureReady === true);
-  assert.match(
-    await page.locator("#entry-list").innerText(),
-    /BROWSER_CANARY_TITLE/,
-  );
+  await page.locator("#entry-list [data-entry-id]").filter({ hasText: "BROWSER_CANARY_TITLE" }).waitFor();
+  const detail = page.locator("#entry-dialog");
+  const editor = page.locator("#editor-dialog");
+  const album = page.locator("#camera-roll-dialog");
+  const cards = page.locator("#entry-list [data-entry-id]");
+  const savedCard = cards.filter({ hasText: "BROWSER_CANARY_TITLE" });
+  const titleOnlyCard = cards.filter({ hasText: titleOnly });
+  const close = async dialog => {
+    await dialog.getByRole("button", { name: "閉じる", exact: true }).tap();
+    await dialog.waitFor({ state: "hidden", timeout: 5000 });
+  };
+  const open = async card => {
+    await card.tap();
+    await detail.waitFor({ state: "visible" });
+  };
+  const back = async dialog => {
+    await page.goBack();
+    await dialog.waitFor({ state: "hidden", timeout: 5000 });
+  };
+  const edit = async () => {
+    await detail.getByRole("button", { name: "編集", exact: true }).tap();
+    await editor.waitFor({ state: "visible", timeout: 5000 });
+    await detail.waitFor({ state: "hidden" });
+  };
+
+  await open(savedCard);
+  await close(detail);
+  await open(savedCard);
+  await back(detail);
+  await open(savedCard);
+  await edit();
+  await close(editor);
+  await page.locator("#camera-roll-button").tap();
+  await album.waitFor({ state: "visible" });
+  await close(album);
+  await page.locator("#archive-list [data-month]").first().tap();
+  await page.waitForURL("**/diary/");
+  await open(savedCard);
+  await close(detail);
+  await open(savedCard);
+  await back(detail);
+
+  // Search results and return position must survive a tag round trip from a detail.
+  const search = page.locator("#diary-search-input");
+  await search.fill("お弁当");
+  await page.waitForFunction(() => document.querySelectorAll("#entry-list [data-entry-id]").length === 1);
+  await open(savedCard);
+  await detail.locator('[data-tag="公園タグ"]').tap();
+  await page.waitForURL("**/diary/tag/e_*/");
+  await detail.waitFor({ state: "hidden", timeout: 5000 });
+  await open(savedCard);
+  await back(detail);
+  await open(savedCard);
+  await edit();
+  await close(editor);
+  await page.locator("#tag-page-back").tap();
+  await page.waitForURL("**/diary/");
+  await page.waitForFunction(() => document.querySelector("#diary-search-input").value === "お弁当");
+  await open(savedCard);
+  await edit();
+  await editor.locator("#entry-title").fill("BROWSER_CANARY_TITLE edited");
+  await editor.locator("#save-entry-button").tap();
+  await editor.waitFor({ state: "hidden", timeout: 5000 });
+  await savedCard.filter({ hasText: "edited" }).waitFor({ state: "visible" });
+  assert.equal(await search.inputValue(), "お弁当");
+  await open(savedCard);
+  await close(detail);
+
+  await page.locator("#tag-directory-link").tap();
+  await page.locator("#tag-search-input").fill("公園");
+  await page.locator('#tag-list [data-tag="公園タグ"]').tap();
+  await page.waitForURL("**/diary/tag/e_*/");
+  await open(savedCard);
+  await close(detail);
+  await page.locator("#tag-page-back").tap();
+  await page.waitForURL("**/diary/tags/");
+  assert.equal(await page.locator("#tag-search-input").inputValue(), "公園");
+  await page.locator("#tag-page-back").tap();
+  await page.waitForURL("**/diary/");
+  await search.fill("");
+  const slowId = await titleOnlyCard.getAttribute("data-entry-id");
+  async function holdFirstArticle() {
+    await page.evaluate(id => { window.heldArticle = window.holdDiaryDetail("/entries/" + id); }, slowId);
+    await titleOnlyCard.tap();
+    await page.evaluate(() => window.heldArticle.started);
+  }
+  async function releaseFirstArticle() {
+    await page.evaluate(async () => {
+      window.heldArticle.release();
+      await window.heldArticle.finished;
+      await new Promise(requestAnimationFrame);
+    });
+  }
+  await holdFirstArticle();
+  await open(savedCard);
+  await releaseFirstArticle();
+  assert.match(await page.locator("#detail-title").innerText(), /BROWSER_CANARY_TITLE/);
+  await close(detail);
+  await holdFirstArticle();
+  await open(savedCard);
+  await close(detail);
+  await releaseFirstArticle();
+  assert.equal(await detail.isVisible(), false);
+
+  await holdFirstArticle();
+  await search.fill("お弁当");
+  await titleOnlyCard.waitFor({ state: "detached" });
+  await releaseFirstArticle();
+  assert.equal(await detail.isVisible(), false);
+
+  await page.goto(origin + "/diary/tag/" + encodeURIComponent("公園タグ") + "/");
+  await page.waitForURL("**/diary/tag/e_*/");
+  await open(savedCard);
+  await close(detail);
+  await open(savedCard);
+  await back(detail);
   const cache = await page.evaluate(async () => {
     const { openCipherCache } = await import("/diary-worker/e2ee/cache.mjs");
     const cache = await openCipherCache("synthetic-only");
@@ -303,6 +417,8 @@ try {
     checks: [
       "current UI create/detail/favorite",
       "publish and open a title-only entry",
+      "mobile tag, favorite, and archive dialog history; album and edit return",
+      "late article reads discarded after a new selection, close, or search",
       "ciphertext HTTP/SQLite/IndexedDB",
       "nested plaintext cache rejection",
       "session revocation",
