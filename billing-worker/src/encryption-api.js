@@ -228,7 +228,7 @@ export async function billingEncryptionApi(request, env, url, path, session, hel
     const accounts = await listAccounts(env,session);
     const account = accounts[0];
     const view = account ? await encryptedView(env.DB,state,account.id,session,primary,HttpError) : null;
-    return json({ status,vaultContext,accounts,view });
+    return json({ status,vaultContext,accounts,view,generation:state.generation });
   }
   if (path === "/api/encryption/view" && method === "GET" && active) {
     const requested = url.searchParams.get("accountId") || session.accountId;

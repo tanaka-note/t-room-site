@@ -13,7 +13,8 @@ import { readExportManifest, saveExport } from "../../backup-worker/src/export-b
 import { Bucket } from "../../backup-worker/test/fixtures.mjs";
 import { exportEnv, exportFetcher } from "../../backup-worker/test/export-fixtures.mjs";
 import { restoreIsolated } from "../../backup-worker/tools/restore-isolated.mjs";
-import { encryptedBillingApp, refreshBillingGrants } from "../public/billing-encrypted-app.mjs";
+import { encryptedBillingApp, prepareLegacyLedgerKeys, refreshBillingGrants } from "../public/billing-encrypted-app.mjs";
+import { unwrapBillingLedgerKey, wrapBillingLedgerKey } from "../public/billing-crypto.mjs";
 import { prepareBillingVault } from "../public/billing-key-client.mjs";
 import { stageBillingMigration } from "../public/billing-migration-client.mjs";
 import { prepareBillingLegacyMaintenance, restoreBillingCheckpoint } from "../public/billing-checkpoint-restore.mjs";
@@ -120,11 +121,48 @@ test("ordinary admin login stages, restores and opens encrypted Billing; normal 
     };
     const startup = await recordOwnerApi("/encryption/startup");
     assert.equal(startup.status.mode,"encrypted");
+    assert.equal(startup.generation,result.migration);
+    const ownerSession = (await f.request("session",owner.cookie)).body;
+    assert.equal(ownerSession.keySession,owner.body.keySession);
+    assert.equal(ownerSession.expiresAt,owner.body.expiresAt);
+    assert.match(ownerSession.keySession,/^[A-Za-z0-9_-]{43}$/);
+    const memberContext = (await f.request("session",member.cookie)).body.keySession;
+    assert.notEqual(memberContext,ownerSession.keySession);
+    const ownerHeaders = { "X-Billing-Session":ownerSession.keySession };
+    assert.equal((await f.request("encryption/startup",owner.cookie,{headers:ownerHeaders})).status,200);
+    assert.equal((await f.request("encryption/startup",member.cookie,{headers:ownerHeaders})).status,401);
+    assert.equal((await f.request("logout",member.cookie,{method:"POST",body:{},headers:ownerHeaders})).status,401);
+    assert.equal((await f.request("session",member.cookie)).body.keySession,memberContext);
+    const renewed = await f.request("encryption/startup",owner.cookie,{headers:ownerHeaders,active:true});
+    assert.ok(renewed.cookie);
+    assert.equal((await f.request("session",renewed.cookie)).body.keySession,ownerSession.keySession);
+    if (process.env.TROOM_BILLING_RESUME_BROWSER === "1") {
+      const { verifyBillingBrowserResume } = await import("./session-resume.browser.mjs");
+      await verifyBillingBrowserResume(f, memberPRF);
+    }
     const existingKeys = await prepareBillingVault(recordOwnerApi,ownerAuth,startup.vaultContext);
     const ownerApp = encryptedBillingApp(recordOwnerApi,owner.body,existingKeys,startup);
     assert.deepEqual((await ownerApp.request("/accounts?includeSummary=1&month=2026-10")).summary,legacy.body);
     assert.deepEqual(startupCalls.splice(0),["/encryption/startup"]);
     const memberApp = encryptedBillingApp(memberApi,member.body,memberKeys);
+    const legacyStartup = await memberApi("/encryption/startup");
+    const legacyScope = legacyStartup.view.scope;
+    const billingGrant = legacyScope.grants[0];
+    const rawLedger = await unwrapBillingLedgerKey(billingGrant.wrappedKey,legacyScope,billingGrant.recipient,memberKeys.recipient);
+    try {
+      const oldGrant = { ...billingGrant,keySource:"cloud",
+        wrappedKey:await wrapBillingLedgerKey(rawLedger,legacyScope,billingGrant.recipient,recoveryPublicKey) };
+      legacyScope.grants = [oldGrant];
+      const scopedKeys = await prepareLegacyLedgerKeys([legacyScope],recovery.privateKey);
+      assert.equal(scopedKeys.size,1);
+      assert.ok([...scopedKeys.values()].every(keys => !keys.cipher.extractable && !keys.lookup.extractable));
+      const restoredMember = { ...memberKeys,cloud:null,legacyLedgerKeys:scopedKeys };
+      const restoredApp = encryptedBillingApp(memberApi,member.body,restoredMember,legacyStartup);
+      assert.deepEqual((await restoredApp.request("/accounts?includeSummary=1&month=2026-10")).summary,legacy.body);
+      legacyScope.grants = [{ ...oldGrant,wrappedKey:billingGrant.wrappedKey }];
+      const changedGrantApp = encryptedBillingApp(memberApi,member.body,restoredMember,legacyStartup);
+      await assert.rejects(changedGrantApp.request("/accounts?includeSummary=1&month=2026-10"),error => error.status === 428);
+    } finally { rawLedger.fill(0); }
     assert.deepEqual(await ownerApp.request(path),legacy.body);
     assert.deepEqual(startupCalls.splice(0),["/encryption/view?accountId=chiharu"]);
     assert.deepEqual(await memberApp.request(path),legacy.body);

@@ -1,3 +1,4 @@
+import { validBillingLedgerKeys } from "./billing-device-keys.mjs";
 import {
   billingEncryptedDigest, billingLedgerKeys, openBillingRecord, unwrapBillingLedgerKey, verifyBillingState
 } from "./billing-crypto.mjs";
@@ -55,6 +56,30 @@ export async function refreshBillingGrants(api, authentication, signal) {
   }
 }
 
+function legacyGrantBinding(scope, grant) {
+  return JSON.stringify([scope.ledgerId, scope.generation, scope.accountId, grant.recipient, grant.wrappedKey]);
+}
+
+async function openLedgerKeys(scope, grant, privateKey) {
+  const material = await unwrapBillingLedgerKey(grant.wrappedKey,scope,grant.recipient,privateKey);
+  try { return await billingLedgerKeys(material,scope); }
+  finally { material.fill(0); }
+}
+
+// Older grants may use a T-Cloud client key. Keep only the derived Billing
+// capabilities for those authorized ledgers, without storing that client key.
+export async function prepareLegacyLedgerKeys(scopes, cloudKey) {
+  const keys = new Map();
+  for (const scope of scopes) {
+    if (scope.grants.some(grant => grant.keySource === "billing")) continue;
+    const grant = scope.grants.find(grant => grant.keySource === "cloud");
+    if (!grant) continue;
+    try { keys.set(legacyGrantBinding(scope, grant), await openLedgerKeys(scope, grant, cloudKey)); }
+    catch { /* The normal ledger read handles an unusable grant. */ }
+  }
+  return keys;
+}
+
 export function encryptedBillingApp(api, session, holder, initial) {
   const revisions = new Map();
   const prepared = new Map();
@@ -72,22 +97,23 @@ export function encryptedBillingApp(api, session, holder, initial) {
 
   async function keysFor(scope) {
     if (!scope.grants.length) throw requestError("管理者からの暗号鍵の配布を待っています。",409);
-    if (prepared.has(scope.ledgerId)) return prepared.get(scope.ledgerId);
     for (const grant of scope.grants) {
+      const binding = legacyGrantBinding(scope, grant);
+      const cached = prepared.get(binding) ?? (grant.keySource === "cloud" ? holder.legacyLedgerKeys?.get(binding) : null);
+      if (validBillingLedgerKeys(cached)) return cached;
       const privateKey = grant.keySource === "billing" ? holder.recipient : holder.cloud;
       if (!privateKey) continue;
-      let material;
       try {
-        material = await unwrapBillingLedgerKey(grant.wrappedKey,scope,grant.recipient,privateKey);
-        const keys = await billingLedgerKeys(material,scope);
+        const keys = await openLedgerKeys(scope, grant, privateKey);
         assertOpen();
-        prepared.set(scope.ledgerId,keys);
+        prepared.set(binding,keys);
         return keys;
       } catch (error) {
         if (error.name === "AbortError") throw error;
-      } finally {
-        material?.fill(0);
       }
+    }
+    if (!holder.cloud && scope.grants.some(grant => grant.keySource === "cloud")) {
+      throw requestError("台帳の鍵を解除するため、パスキーでログインしてください。", 428);
     }
     throw requestError("このパスキーで台帳を解除できません。",403);
   }

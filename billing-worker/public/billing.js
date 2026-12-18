@@ -1,6 +1,8 @@
 (() => {
   const state = {
     session: null,
+    deviceKeys: null,
+    expiryTimer: null,
     accounts: [],
     summary: null,
     summaryGeneration: 0,
@@ -28,22 +30,88 @@
     bank_transfer: "振込", cash: "現金", offset: "相殺", other: "その他", unspecified: "未設定"
   };
   const uncertainOperationMessage = "ログイン状態が終了しました。操作が保存されている可能性があります。再ログイン後に明細をご確認ください。確認前に同じ操作を繰り返さないでください。";
+  const sessionEvents = typeof BroadcastChannel === "function" ? new BroadcastChannel("tlain-billing-session") : null;
   document.addEventListener("DOMContentLoaded", initialize);
 
   async function initialize() {
     bindEvents();
     el["month-input"].value = japanToday().slice(0, 7);
     el["print-date"].textContent = formatDateJp(japanToday());
+    await resumeSession();
+  }
+
+  async function resumeSession() {
+    el["boot-view"].setAttribute("aria-busy", "true");
+    el["boot-message"].textContent = "安全なログイン状態を確認しています…";
+    el["boot-retry"].hidden = true;
     try {
       const session = await api("/session");
-      if (session.authenticated && !session.encrypted) await enterApp(session);
-      else showLogin();
-    } catch {
+      if (!session.authenticated) {
+        showLogin();
+        void importBillingModule("billing-device-keys.mjs")
+          .then(deviceKeys => deviceKeys.clearBillingDeviceKeys()).catch(() => {});
+        return;
+      }
+      if (legacyMode) return showLogin();
+      if (session.encrypted) {
+        if (!session.keySession) return showLogin();
+        state.session = session;
+        const [startup, deviceKeys, { encryptedBillingApp }] = await Promise.all([
+          api("/encryption/startup"), importBillingModule("billing-device-keys.mjs"), importBillingModule("billing-encrypted-app.mjs")
+        ]);
+        if (state.session !== session) return;
+        state.deviceKeys = deviceKeys;
+        const keys = await deviceKeys.loadBillingDeviceKeys(session, startup);
+        if (state.session !== session) return;
+        if (!keys) return showLogin();
+        state.encryptedApp = encryptedBillingApp(api, session, keys, startup);
+      }
+      await enterApp(session);
+    } catch (error) {
       showLogin();
+      if (error instanceof TypeError || error.status >= 500) {
+        el["login-view"].hidden = true;
+        el["boot-view"].hidden = false;
+        el["boot-view"].setAttribute("aria-busy", "false");
+        el["boot-message"].textContent = "ログイン状態を確認できませんでした。通信状態を確認して再試行してください。";
+        el["boot-retry"].hidden = false;
+        el["boot-retry"].focus();
+      } else if (error.status !== 401) {
+        el["login-error"].textContent = error.message;
+      }
     }
   }
 
+  function updateSessionExpiry(session, expiresAt) {
+    if (!session?.keySession || state.session !== session || !Number.isSafeInteger(expiresAt) || expiresAt < session.expiresAt) return;
+    const extended = expiresAt > session.expiresAt;
+    session.expiresAt = expiresAt;
+    if (extended) void state.deviceKeys?.renewBillingDeviceKeys({ ...session });
+    clearTimeout(state.expiryTimer);
+    state.expiryTimer = setTimeout(() => void checkDeviceSession(), Math.max(0, expiresAt * 1000 - Date.now()));
+  }
+
+  async function checkDeviceSession() {
+    const session = state.session;
+    if (!session?.keySession) return;
+    try {
+      const current = await api("/session");
+      if (state.session !== session) return;
+      if (current.keySession === session.keySession && current.expiresAt * 1000 > Date.now()) return updateSessionExpiry(session, current.expiresAt);
+    } catch (error) {
+      if (state.session !== session || (error.status !== 401 && session.expiresAt * 1000 > Date.now())) return;
+    }
+    void state.deviceKeys?.clearBillingDeviceKeys(session.keySession);
+    showLogin();
+  }
+
   function bindEvents() {
+    el["boot-retry"].addEventListener("click", resumeSession);
+    sessionEvents?.addEventListener("message", event => {
+      if (state.session?.keySession && event.data === state.session.keySession) showLogin();
+    });
+    window.addEventListener("pageshow", event => { if (event.persisted) void checkDeviceSession(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) void checkDeviceSession(); });
     TRoomDatePicker.setNavigation(dialogs);
     dialogs.register("entry-dialog", { guard: canCloseEntry });
     dialogs.register("settlements-dialog", {
@@ -160,7 +228,8 @@
 
   async function prepareEncryptedSession(session, authentication, modules) {
     const startupQuery = legacyMode ? "?maintenance=legacy" : "";
-    const [startup, [{ prepareBillingVault }, { encryptedBillingApp, refreshBillingGrants }]] = await Promise.all([
+    state.session = session;
+    const [startup, [{ prepareBillingVault }, { encryptedBillingApp, refreshBillingGrants, prepareLegacyLedgerKeys }]] = await Promise.all([
       api(`/encryption/startup${startupQuery}`), modules
     ]);
     const { status, vaultContext } = startup;
@@ -194,6 +263,23 @@
         startup.view = null;
       }
       state.encryptedApp?.close();
+      if (session.keySession && startup.generation) {
+        const deviceKeys = await importBillingModule("billing-device-keys.mjs");
+        let legacyLedgerKeys = new Map();
+        if (keys.cloud) {
+          // The member can only access the ledger already in the startup response.
+          let scopes = [startup.view?.scope].filter(Boolean);
+          if (keys.primaryOwner) {
+            try { scopes = (await api("/encryption/ledgers")).ledgers; }
+            catch (error) { if (error.status === 401 || error.name === "AbortError") throw error; }
+          }
+          legacyLedgerKeys = await prepareLegacyLedgerKeys(scopes, keys.cloud);
+        }
+        if (state.session !== session) throw new Error("ログイン状態が変わりました。");
+        state.deviceKeys = deviceKeys;
+        await deviceKeys.saveBillingDeviceKeys(session,startup,keys,legacyLedgerKeys);
+      }
+      if (state.session !== session) throw new Error("ログイン状態が変わりました。");
       state.encryptedApp = encryptedBillingApp(api,session,keys,startup);
       return { distribute:keys.primaryOwner && !needsOwnGrant ? refreshBillingGrants : null };
     }
@@ -278,6 +364,11 @@
   async function logout() {
     state.distributionController?.abort();
     dialogs.reset();
+    const context = state.session?.keySession;
+    if (context) {
+      await state.deviceKeys?.clearBillingDeviceKeys(context);
+      sessionEvents?.postMessage(context);
+    }
     try { await api("/logout", { method: "POST", body: {} }); } catch { /* local view still closes */ }
     state.session = null;
     state.uncertainOperationView = null;
@@ -287,6 +378,7 @@
 
   async function enterApp(session) {
     state.session = session;
+    updateSessionExpiry(session, session.expiresAt);
     el["account-label"].textContent = session.accountDisplayName || `${session.accountName}${session.role === "owner" ? "（管理者）" : ""}`;
     document.body.classList.toggle("is-owner", session.role === "owner");
     document.querySelectorAll(".owner-only").forEach((node) => { node.hidden = session.role !== "owner"; });
@@ -319,6 +411,8 @@
 
   function showLogin() {
     el["boot-view"].hidden = true;
+    el["login-error"].textContent = "";
+    clearTimeout(state.expiryTimer);
     state.distributionController?.abort();
     el["billing-key-status"].hidden = true;
     el["billing-key-status"].textContent = "";
@@ -395,7 +489,11 @@
       return true;
     } catch (error) {
       if (generation !== state.summaryGeneration || controller.signal.aborted || state.session !== session) return false;
-      setSummaryStatus(error.message);
+      if (error.status === 428) {
+        state.uncertainOperationView = { accountId, month, documentType: el["document-filter"].value };
+        showLogin();
+        el["login-error"].textContent = error.message;
+      } else setSummaryStatus(error.message);
       return false;
     }
   }
@@ -979,18 +1077,23 @@
         throw error;
       }
     }
+    const requestSession = state.session;
+    const context = path !== "/session" && path !== "/passkey/handoff" ? requestSession?.keySession : null;
     const response = await fetch(`${basePath()}/api${path}`, {
       method: options.method || "GET",
-      headers: { ...options.headers, ...(options.body ? { "Content-Type": "application/json" } : {}) },
+      headers: { ...options.headers, ...(context ? { "X-Billing-Session": context } : {}), ...(options.body ? { "Content-Type": "application/json" } : {}) },
       body: options.body ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
       credentials: "same-origin"
     });
+    if (context && state.session !== requestSession) throw new DOMException("Aborted", "AbortError");
+    if (response.ok && context) updateSessionExpiry(requestSession, Number(response.headers.get("X-Troom-Session-Expires")));
     if (response.ok && options.raw) return response;
     const data = await response.json().catch(() => ({}));
     if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     if (!response.ok) {
-      if (response.status === 401 && path !== "/passkey/handoff") {
+      if (response.status === 401 && path !== "/passkey/handoff" && state.session === requestSession) {
+        if (requestSession?.keySession) void state.deviceKeys?.clearBillingDeviceKeys(requestSession.keySession);
         if (financialMutation) {
           state.uncertainOperationView = operationView;
           el["login-operation-note"].textContent = uncertainOperationMessage;

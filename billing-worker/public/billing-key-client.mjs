@@ -27,6 +27,6 @@ export async function prepareBillingVault(api, authentication, initialContext) {
   const cloud = context.cloudEnvelope && globalThis.TRoomCrypto
     ? await globalThis.TRoomCrypto.unlockPasskeyClientPrivateKey(prfOutput, context.cloudEnvelope).catch(() => null) : null;
   const writerPublicKey = vault.writer?.publicKey;
-  return { ...keys,cloud,writerPublicKey,primaryOwner:context.primaryOwner,
+  return { ...keys,cloud,writerPublicKey,primaryOwner:context.primaryOwner, vault,
     writerKeys:[...context.writerKeys,...(writerPublicKey ? [writerPublicKey] : [])] };
 }
