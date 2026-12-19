@@ -1,154 +1,16 @@
 import { limits } from './domain.mjs';
-import { $, node, button } from './workout-dom.mjs';
+import { $ } from './workout-dom.mjs';
+import { createSelectionPicker } from './selection-wheel.mjs';
 
 export const numberLabels = Object.freeze({ weight: '重量', reps: '回数', sets: 'セット数' });
 
-const dialogId = 'picker-dialog';
-const rowHeight = 44;
 const firstYear = 1900;
 const lastYear = 9999;
-const radius = 25;
-const clamp = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
 const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
-
-function wheel({ key, label, minimum, maximum, initial, text, onChange }, apply) {
-  const column = node('div', null, 'picker-column');
-  column.dataset.wheel = key;
-  column.tabIndex = 0;
-  column.setAttribute('role', 'listbox');
-  column.setAttribute('aria-label', label);
-  const virtual = maximum - minimum > 1000;
-  column.classList.toggle('picker-virtual', virtual);
-  let selected = clamp(initial, minimum, maximum), center, timer;
-  let activeOption, startIndex, options = [];
-
-  const value = () => clamp(minimum + Math.round(column.scrollTop / rowHeight), minimum, maximum);
-  const optionId = number => 'picker-' + key + '-' + number;
-
-  function render(number) {
-    if (center !== undefined && (!virtual || Math.abs(center - number) < 12)) return;
-    center = number;
-    startIndex = virtual ? Math.max(minimum, number - radius) : minimum;
-    const end = virtual ? Math.min(maximum, number + radius) : maximum;
-    const fragment = document.createDocumentFragment();
-    options = [];
-    function spacer(count) {
-      const element = node('div');
-      element.style.height = count * rowHeight + 'px';
-      element.setAttribute('aria-hidden', 'true');
-      fragment.append(element);
-    }
-    if (virtual) spacer(startIndex - minimum);
-    for (let candidate = startIndex; candidate <= end; candidate++) {
-      const option = button(text(candidate), () => {
-        move(candidate);
-        column.focus({ preventScroll: true });
-      });
-      option.id = optionId(candidate);
-      option.tabIndex = -1;
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', 'false');
-      if (virtual) {
-        option.setAttribute('aria-posinset', String(candidate - minimum + 1));
-        option.setAttribute('aria-setsize', String(maximum - minimum + 1));
-      }
-      options.push(option);
-      fragment.append(option);
-    }
-    if (virtual) spacer(maximum - end);
-    const top = column.scrollTop;
-    column.replaceChildren(fragment);
-    if (virtual) column.scrollTo({ top, behavior: 'instant' });
-  }
-
-  function select(number) {
-    const option = options[number - startIndex];
-    if (activeOption !== option) {
-      activeOption?.setAttribute('aria-selected', 'false');
-      option.setAttribute('aria-selected', 'true');
-      column.setAttribute('aria-activedescendant', option.id);
-      activeOption = option;
-    }
-    if (selected === number) return;
-    selected = number;
-    onChange?.(number);
-  }
-
-  function move(number) {
-    clearTimeout(timer);
-    number = clamp(number, minimum, maximum);
-    render(number);
-    column.scrollTo({ top: (number - minimum) * rowHeight, behavior: 'instant' });
-    select(number);
-  }
-
-  column.addEventListener('wheel', event => {
-    if (!event.deltaY) return;
-    event.preventDefault();
-    move(value() + Math.sign(event.deltaY));
-  }, { passive: false });
-  column.addEventListener('scroll', () => {
-    if (!column.isConnected) return;
-    if (virtual) render(value());
-    clearTimeout(timer);
-    timer = setTimeout(() => move(value()), 80);
-  }, { passive: true });
-  column.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      apply();
-      return;
-    }
-    const steps = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 };
-    if (!Object.hasOwn(steps, event.key) && !['Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const next = event.key === 'Home' ? minimum : event.key === 'End' ? maximum : value() + steps[event.key];
-    move(next);
-  });
-  return {
-    column, value,
-    initialize: () => move(selected),
-    resize(max) {
-      if (max === maximum) return;
-      const current = value();
-      maximum = max;
-      center = undefined;
-      move(current);
-    },
-    dispose: () => clearTimeout(timer)
-  };
-}
 
 export function createWorkoutPicker(navigation, blocked) {
   const optionsByControl = new WeakMap();
-  let active;
-
-  function reset() {
-    active?.columns.forEach(column => column.dispose());
-    active = null;
-    $('picker-columns').replaceChildren();
-  }
-
-  function open(label, columns, commit, allowNoWeight = false) {
-    if (active || blocked()) return;
-    active = { columns, commit };
-    $('picker-title').textContent = label + 'を選ぶ';
-    $('no-weight').hidden = !allowNoWeight;
-    $('picker-columns').replaceChildren(...columns.map(({ column }) => column));
-    if (!navigation.open(dialogId)) {
-      reset();
-      return;
-    }
-    columns.forEach(column => column.initialize());
-    columns[0].column.focus({ preventScroll: true });
-  }
-
-  function apply(withoutWeight = false) {
-    if (!active || blocked()) return;
-    const { columns, commit } = active;
-    const values = withoutWeight ? [null] : columns.map(column => column.value());
-    void navigation.close(dialogId, { after: () => commit(values) });
-  }
+  const { open, reset, wheel } = createSelectionPicker(navigation, blocked);
 
   function openNumber(field, initialValue, onSelect) {
     const weight = field === 'weight', label = numberLabels[field];
@@ -157,8 +19,8 @@ export function createWorkoutPicker(navigation, blocked) {
       minimum: 1, maximum: weight ? limits.kg : limits[field],
       initial: weight ? Math.round((initialValue ?? 100) / 100) : initialValue ?? 1,
       text: weight ? value => value + ' kg' : String
-    }, apply);
-    open(label, [column], ([value]) => onSelect(value !== null && weight ? value * 100 : value), weight);
+    });
+    open(label, [column], ([value]) => onSelect(value !== null && weight ? value * 100 : value), weight ? [null] : undefined);
   }
 
   function openChoice(label, choices, selectedId, onSelect) {
@@ -167,7 +29,7 @@ export function createWorkoutPicker(navigation, blocked) {
       key: 'choice', label, minimum: 0, maximum: choices.length - 1,
       initial: Math.max(0, choices.findIndex(item => item.id === selectedId)),
       text: index => choices[index].label
-    }, apply);
+    });
     open(label, [column], ([index]) => onSelect(choices[index]));
   }
 
@@ -200,18 +62,18 @@ export function createWorkoutPicker(navigation, blocked) {
       key: 'year', label: '年', minimum: firstYear, maximum: lastYear, initial: draft.year,
       text: value => value + '年',
       onChange: value => { draft.year = value; resizeDay(); }
-    }, apply);
+    });
     const month = wheel({
       key: 'month', label: '月', minimum: 1, maximum: 12, initial: draft.month,
       text: value => value + '月',
       onChange: value => { draft.month = value; resizeDay(); }
-    }, apply);
+    });
     const columns = [year, month];
     if (mode === 'date') {
       day = wheel({
         key: 'day', label: '日', minimum: 1, maximum: daysInMonth(draft.year, draft.month), initial: draft.day,
         text: value => value + '日'
-      }, apply);
+      });
       columns.push(day);
     }
     open(mode === 'month' ? '対象月' : '日付', columns, ([year, month, day = 1]) => {
@@ -231,8 +93,5 @@ export function createWorkoutPicker(navigation, blocked) {
       if (['Enter', ' '].includes(event.key)) openDate(input);
     });
   }
-  navigation.register(dialogId, { blocked, backdrop: () => apply(), onClose: reset });
-  $('picker-done').onclick = () => apply();
-  $('no-weight').onclick = () => apply(true);
   return { openNumber, openChoice, setOptions, reset };
 }

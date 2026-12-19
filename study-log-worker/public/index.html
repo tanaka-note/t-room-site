@@ -61,20 +61,21 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="theme-color" content="#f4f7f6">
   <title>学習記録</title>
-  <meta name="troom-app-build" content="study-log-c10ca1991230">
+  <meta name="troom-app-build" content="study-log-f861baf11596">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=study-log-c10ca1991230">
-  <link rel="stylesheet" href="./study-log.css?v=study-log-c10ca1991230">
-  <link rel="stylesheet" href="./tlain-login.css?v=study-log-c10ca1991230">
-  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-c10ca1991230">
-  <link rel="stylesheet" href="./date-wheel.css?v=study-log-c10ca1991230">
-  <script src="./passkey-client.js?v=study-log-c10ca1991230" defer></script>
-  <script src="./tlain-login.js?v=study-log-c10ca1991230" defer></script>
-  <script src="./dialog-navigation.js?v=study-log-c10ca1991230" defer></script>
-  <script src="./troom-date-picker.js?v=study-log-c10ca1991230" defer></script>
-  <script src="./date-wheel.js?v=study-log-c10ca1991230" defer></script>
-  <script type="module" src="./study-log.js?v=study-log-c10ca1991230"></script>
-  <script src="/assets/pwa-auto-update.js?v=study-log-c10ca1991230" defer></script>
+  <meta name="troom-service-worker" content="./sw.js?v=study-log-f861baf11596">
+  <link rel="stylesheet" href="./study-log.css?v=study-log-f861baf11596">
+  <link rel="stylesheet" href="./tlain-login.css?v=study-log-f861baf11596">
+  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-f861baf11596">
+  <link rel="stylesheet" href="./date-wheel.css?v=study-log-f861baf11596">
+  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-f861baf11596">
+  <script src="./passkey-client.js?v=study-log-f861baf11596" defer></script>
+  <script src="./tlain-login.js?v=study-log-f861baf11596" defer></script>
+  <script src="./dialog-navigation.js?v=study-log-f861baf11596" defer></script>
+  <script src="./troom-date-picker.js?v=study-log-f861baf11596" defer></script>
+  <script src="./date-wheel.js?v=study-log-f861baf11596" defer></script>
+  <script type="module" src="./study-log.js?v=study-log-f861baf11596"></script>
+  <script src="/assets/pwa-auto-update.js?v=study-log-f861baf11596" defer></script>
 </head>
 <body>
   <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
@@ -138,8 +139,8 @@
         </span></label>
         <fieldset class="duration-fields">
           <legend>学習時間</legend>
-          <label><input id="record-hours" type="number" min="0" max="24" step="1" inputmode="numeric"> 時間</label>
-          <label><input id="record-minutes" type="number" min="0" max="59" step="1" inputmode="numeric"> 分</label>
+          <button id="record-hours" type="button" value="0" aria-haspopup="dialog" aria-controls="picker-dialog">0時間</button>
+          <button id="record-minutes" type="button" value="0" aria-haspopup="dialog" aria-controls="picker-dialog">0分</button>
         </fieldset>
       </div>
       <label>科目<select id="record-subject" required><option value="">科目を選択</option></select></label>
@@ -154,6 +155,14 @@
   <dialog id="discard-dialog" class="confirmation" aria-labelledby="discard-title">
     <div><h2 id="discard-title">入力した内容を破棄しますか？</h2>
       <footer class="dialog-actions"><button data-close="discard-dialog" type="button">入力を続ける</button><button id="discard" type="button" class="primary">破棄する</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="picker-dialog" class="editor bottom-wheel" aria-labelledby="picker-title">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="picker-title"></h2><button type="button" data-close="picker-dialog">キャンセル</button></header>
+      <div class="picker-frame"><div id="picker-columns"></div><span class="picker-highlight" aria-hidden="true"></span></div>
+      <footer class="dialog-actions"><button id="picker-done" class="primary" type="button">決定</button></footer>
     </div>
   </dialog>
 

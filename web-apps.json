@@ -729,6 +729,8 @@
         "assets/passkey-rolling.mjs",
         "assets/session-policy.mjs",
         "assets/security-audit-worker.js",
+        "tools/shared/selection-wheel.mjs",
+        "tools/shared/selection-wheel.css",
         "tools/shared/tlain-login.css",
         "tools/shared/tlain-login.js",
         "tools/shared/pwa-install.js",
@@ -742,6 +744,14 @@
         "payments-worker/public/date-wheel.css"
       ],
       "assetCopies": [
+        {
+          "source": "tools/shared/selection-wheel.mjs",
+          "copy": "workout-worker/public/selection-wheel.mjs"
+        },
+        {
+          "source": "tools/shared/selection-wheel.css",
+          "copy": "workout-worker/public/selection-wheel.css"
+        },
         {
           "source": "tools/shared/tlain-login.css",
           "copy": "workout-worker/public/tlain-login.css"
@@ -825,6 +835,8 @@
         "assets/session-policy.mjs",
         "assets/session-secret.mjs",
         "assets/security-audit-worker.js",
+        "tools/shared/selection-wheel.mjs",
+        "tools/shared/selection-wheel.css",
         "tools/shared/tlain-login.css",
         "tools/shared/tlain-login.js",
         "security-worker/public/passkey-client.js",
@@ -835,6 +847,14 @@
         "payments-worker/public/date-wheel.css"
       ],
       "assetCopies": [
+        {
+          "source": "tools/shared/selection-wheel.mjs",
+          "copy": "study-log-worker/public/selection-wheel.mjs"
+        },
+        {
+          "source": "tools/shared/selection-wheel.css",
+          "copy": "study-log-worker/public/selection-wheel.css"
+        },
         {
           "source": "tools/shared/tlain-login.css",
           "copy": "study-log-worker/public/tlain-login.css"

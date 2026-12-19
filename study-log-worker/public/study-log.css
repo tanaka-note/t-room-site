@@ -65,12 +65,12 @@ textarea { resize: vertical; }
 .editor, .confirmation { width: min(100% - 24px, 540px); max-height: calc(100dvh - 24px); border: 1px solid var(--line); border-radius: 16px; padding: 0; color: var(--ink); }
 .confirmation { max-width: 410px; }
 .editor::backdrop, .confirmation::backdrop { background: rgba(9, 32, 26, .44); }
-.editor form, .confirmation > div { padding: 20px; }
+.editor form, .editor .dialog-content, .confirmation > div { padding: 20px; }
 .editor form { display: grid; gap: 13px; }
 .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 .duration-fields { display: flex; gap: 7px; padding: 0; margin: 0; border: 0; min-width: 0; }
 .duration-fields legend { margin-bottom: 5px; font-weight: 650; font-size: .88rem; padding: 0; }
-.duration-fields label { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: .85rem; }
+.duration-fields button { flex: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hint { margin: -6px 0 0; color: var(--muted); font-size: .82rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .editor .close { padding-inline: 9px; font-size: 1.24rem; }

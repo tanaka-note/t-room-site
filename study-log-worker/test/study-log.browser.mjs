@@ -43,8 +43,38 @@ try {
   await editor.locator('#record-date').click();
   await page.locator('#date-wheel-dialog[open]').waitFor();
   await page.getByRole('button', { name: '完了', exact: true }).click();
-  await editor.locator('#record-hours').fill('1');
-  await editor.locator('#record-minutes').fill('20');
+  const picker = page.locator('#picker-dialog');
+  const hours = editor.locator('#record-hours'), minutes = editor.locator('#record-minutes');
+  await hours.click();
+  const hourWheel = picker.getByRole('listbox', { name: '時間' });
+  assert.equal(await hourWheel.getByRole('option', { selected: true }).innerText(), '0時間');
+  await hourWheel.dispatchEvent('wheel', { deltaY: 600, cancelable: true });
+  assert.equal(await hourWheel.getByRole('option', { selected: true }).innerText(), '1時間');
+  await picker.getByRole('button', { name: '決定' }).click();
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await hours.innerText(), '1時間');
+  assert.equal(await hours.evaluate(el => el === document.activeElement), true);
+
+  await minutes.click();
+  const minuteWheel = picker.getByRole('listbox', { name: '分' });
+  for (let i = 0; i < 4; i++) await minuteWheel.press('PageDown');
+  assert.equal(await minuteWheel.getByRole('option', { selected: true }).innerText(), '20分');
+  await page.touchscreen.tap(5, 5);
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await minutes.innerText(), '20分');
+  assert.equal(await editor.isVisible(), true);
+
+  await minutes.click();
+  assert.equal(await minuteWheel.getByRole('option', { selected: true }).innerText(), '20分');
+  await minuteWheel.press('End');
+  await page.goBack();
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await minutes.innerText(), '20分');
+  await hours.click();
+  await hourWheel.press('End');
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await hours.innerText(), '1時間');
   await editor.getByLabel('科目').selectOption('contributions');
   await editor.getByLabel('学習範囲').fill('延納');
   await editor.getByLabel('学んだポイント', { exact: true }).fill('納期限を復習');
@@ -60,6 +90,12 @@ try {
   assert.equal(await page.locator('#search').inputValue(), '');
   assert.equal(await page.locator('#search').evaluate(el => el === document.activeElement), true);
   await page.getByRole('button', { name: /記録を編集/ }).click();
+  await minutes.click();
+  assert.equal(await minuteWheel.getByRole('option', { selected: true }).innerText(), '20分');
+  await minuteWheel.press('ArrowDown');
+  await minuteWheel.press('Enter');
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await minutes.innerText(), '21分');
   await editor.getByLabel('学習範囲').fill('入力を破棄する検証');
   await page.goBack();
   const discard = page.locator('#discard-dialog[open]');
@@ -67,12 +103,13 @@ try {
   assert.equal(await editor.getByLabel('学習範囲').inputValue(), '入力を破棄する検証');
   await editor.getByLabel('学習範囲').fill('確定保険料');
   await editor.getByRole('button', { name: '保存する' }).click();
+  await page.getByText('当日合計 1時間21分').waitFor();
   await page.getByText('確定保険料', { exact: true }).waitFor();
   await page.reload();
   await page.getByText('確定保険料', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
-  console.log('Study Log mobile browser: login, shared date controls, save, search clear, Back, edit and reload verified.');
+  console.log('Study Log mobile browser: login, date and duration wheels, save, search clear, Back, edit and reload verified.');
 } finally {
   await browser.close();
   await new Promise(done => server.close(done));

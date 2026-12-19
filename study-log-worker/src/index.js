@@ -54,7 +54,7 @@ async function route(request, env, url, path) {
 
 async function assetResponse(request, env, url, path) {
   if (!['GET', 'HEAD'].includes(request.method)) throw new HttpError(405, 'この操作は利用できません。');
-  if (path !== '/' && path !== '/index.html' && !/^\/(?:study-log|editor|timeline|domain|build|tlain-login|passkey-client|dialog-navigation|date-wheel|troom-date-picker|sw)\.(?:m?js|css)$/.test(path)) {
+  if (path !== '/' && path !== '/index.html' && !/^\/(?:study-log|editor|timeline|domain|build|tlain-login|passkey-client|dialog-navigation|date-wheel|troom-date-picker|selection-wheel|sw)\.(?:m?js|css)$/.test(path)) {
     throw new HttpError(404, 'ページが見つかりません。');
   }
   const response = await env.ASSETS.fetch(new Request(new URL(path === '/index.html' ? '/' : path, url.origin), request));
