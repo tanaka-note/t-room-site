@@ -25,7 +25,7 @@ async function dataBytes(bucket, prefix) {
   return total;
 }
 export async function storageSnapshot(env, refresh = false, cache = globalThis.caches?.default) {
-  const serviceIds = scheduledBackupServices();
+  const serviceIds = scheduledBackupServices(env);
   const cached = await cache?.match(CACHE_KEY).catch(() => null);
   if (cached) {
     const value = await cached.json();

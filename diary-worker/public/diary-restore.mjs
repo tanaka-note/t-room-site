@@ -2709,6 +2709,68 @@ async function verifyEncryptedDiaryRow(table3, row, directory) {
 
 // backup-worker/src/registry.js
 var SERVICES = {
+  workout: {
+    "binding": "WORKOUT_DB",
+    "label": "\u30EF\u30FC\u30AF\u30A2\u30A6\u30C8",
+    "database": "workout-db",
+    "migration": "0001_workout.sql",
+    "tables": [
+      {
+        "name": "workout_accounts",
+        "columns": [
+          "id",
+          "display_name",
+          "role",
+          "is_active",
+          "session_version"
+        ],
+        "sourceColumns": "id,display_name,role,is_active,session_version",
+        "order": "id"
+      },
+      {
+        "name": "workout_state",
+        "columns": [
+          "account_id",
+          "key_id",
+          "recovery_wrapped_key",
+          "recovery_fingerprint",
+          "revision"
+        ],
+        "sourceColumns": "account_id,key_id,recovery_wrapped_key,recovery_fingerprint,revision",
+        "order": "account_id"
+      },
+      {
+        "name": "workout_records",
+        "columns": [
+          "account_id",
+          "kind",
+          "id",
+          "revision",
+          "iv",
+          "ciphertext"
+        ],
+        "sourceColumns": "account_id,kind,id,revision,iv,ciphertext",
+        "order": "account_id,kind,id"
+      },
+      {
+        "name": "workout_operations",
+        "columns": [
+          "account_id",
+          "id",
+          "fingerprint",
+          "revision"
+        ],
+        "sourceColumns": "account_id,id,fingerprint,revision",
+        "order": "account_id,id"
+      }
+    ],
+    "knownTables": [
+      "workout_accounts",
+      "workout_state",
+      "workout_records",
+      "workout_operations"
+    ]
+  },
   "portfolio": {
     "label": "\u8CC7\u7523\u904B\u7528\u5831\u544A",
     "binding": "PORTFOLIO_DB",
@@ -3842,6 +3904,7 @@ function billingEncryptedSpec(spec) {
 
 // backup-worker/src/schema-guard.js
 var EXPECTED = {
+  "workout": "0cd52ddd54a96066e9fd97d26fc02507937eba337b7bde7bea8eb1be5f934900",
   "portfolio": "0f996aabee4cfcdec8a1ee2f5d5429b170727d19eba88351ec82577bdedc939a",
   "household": "2f7780c5512b5b1fbd610fc9860e4417832050d941773542871189032bfca10f",
   "cloud": "c52cc385ebd2c565f946207ddf36ec9d5a15659b96dacf84039c3023713e1b1d",
@@ -3869,7 +3932,7 @@ async function assertSchema(service, rows2) {
     const transfers = rows2.filter((row) => row.tbl_name === "security_tcloud_admin_key_transfers");
     if (transfers.length) {
       const shape = transfers.map((r) => [r.type, r.name, r.tbl_name, r.sql.replace(/\r\n?/g, "\n")]);
-      if (await digest(new TextEncoder().encode(JSON.stringify(shape))) !== "db7c7e7d41bc04aebc955bac86f03b8ab93d85b206d62bb432a429f5dd3a2c97") {
+      if (!["db7c7e7d41bc04aebc955bac86f03b8ab93d85b206d62bb432a429f5dd3a2c97", "a2bdb4d06c3986c9743562a0197b21d7c24a8ea5d66f5313e5665fe06e9e7a3c"].includes(await digest(new TextEncoder().encode(JSON.stringify(shape))))) {
         throw new Error("SchemaReviewRequired");
       }
       rows2 = rows2.filter((row) => row.tbl_name !== "security_tcloud_admin_key_transfers");
@@ -3903,7 +3966,9 @@ async function assertSchema(service, rows2) {
     rows2 = rows2.filter((row) => !extension(row.name));
   }
   const schema = rows2.filter((r) => r.tbl_name !== "d1_migrations").map((r) => [r.type, r.name, r.tbl_name, r.sql.replace(/\r\n?/g, "\n")]);
-  if (!reviewedSchemaMatches(service, EXPECTED[service], await digest(new TextEncoder().encode(JSON.stringify(schema))))) throw new Error("SchemaReviewRequired");
+  const fingerprint2 = await digest(new TextEncoder().encode(JSON.stringify(schema)));
+  if (service === "security" && fingerprint2 === "001b189dc566cc705fc6485ff24e46fdc46830a83848c29f2414350bf7cb6afb") return;
+  if (!reviewedSchemaMatches(service, EXPECTED[service], fingerprint2)) throw new Error("SchemaReviewRequired");
 }
 var ENCRYPTED_FRAGMENTS = { diary: "609160b000a7bfe17c02101a3e18fc941890bc46058edadc3256d064c2ee639c", security: "fba11d54f4e7ffbabff26541b688517007da622dbf4c3c75fed5c05b6802247e" };
 async function assertEncryptedSchema(service, rows2) {

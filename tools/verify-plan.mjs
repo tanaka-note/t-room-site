@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
-export const services = ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio'];
+export const services = ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio', 'workout'];
 export const android = ['android-tcloud', 'android-tcloud-twa', 'android-diary-twa', 'android-ai-chat', 'android-calendar'];
 export const targets = ['tooling', 'site', ...services, 'backup', 'auth', 'container-unit', 'tcloud-windows', ...android];
 const retiredTargets = new Set(['ai', 'android-ai-chat', 'container-unit', 'downloader', 'downloader2', 'health']);
@@ -55,6 +55,7 @@ export function commands(target) {
     ai: [{ cwd: 'ai-worker', script: 'test' }],
     household: [{ cwd: 'household-worker', script: 'test' }],
     portfolio: [{ cwd: 'portfolio-worker', script: 'test' }],
+    workout: [node('.', 'tools/check-web-app-builds.mjs', '--target', 't-room-workout'), { cwd: 'workout-worker', script: 'test' }],
     payments: [{ cwd: 'payments-worker', script: 'test' }],
     inventory: [{ cwd: 'inventory-worker', script: 'test' }],
     health: [{ cwd: 'health-worker', script: 'test' }],
@@ -69,6 +70,7 @@ export function commands(target) {
 }
 
 export function browserTests(target) {
+  if (target === 'workout') return ['workout-worker/test/workout.browser.mjs'];
   if (target === 'portfolio') return ['portfolio-worker/test/portfolio.browser.mjs'];
   if (target === 'household') return ['household-worker/test/household.browser.mjs', 'household-worker/test/encryption.browser.mjs', 'diary-worker/tests/browser/passkey-account-dialog.mjs'];
   if (target === 'payments') return ['payments-worker/test/payments.browser.mjs'];
@@ -166,9 +168,9 @@ export function ciPlan({ event, ref, base, head, defaultBranch = 'origin/main' }
 export function installDirectories(selected) {
   const dirs = new Set(['.']);
   for (const target of selected) {
-    if (['site', 'diary', 'calendar'].includes(target)) dirs.add('security-worker');
+    if (['site', 'diary', 'calendar', 'workout'].includes(target)) dirs.add('security-worker');
     if (services.includes(target) || target === 'backup') dirs.add(`${target}-worker`);
-    if (['tooling', 'site', 'cloud', 'security', 'diary', 'billing', 'health', 'payments', 'household', 'portfolio', 'auth'].includes(target)) dirs.add('diary-worker');
+    if (['tooling', 'site', 'cloud', 'security', 'diary', 'billing', 'health', 'payments', 'household', 'portfolio', 'workout', 'auth'].includes(target)) dirs.add('diary-worker');
     if (target === 'auth') for (const s of ['security', 'cloud', 'billing']) dirs.add(`${s}-worker`);
   }
   return [...dirs];

@@ -31,7 +31,7 @@ export default {
     const results = [];
     // Complete every service before rejecting the invocation. Returned business
     // failures must reach the Cron outcome just like unexpected exceptions.
-    for (const id of scheduledBackupServices()) {
+    for (const id of scheduledBackupServices(env)) {
       let state;
       try {
         const value = (await backupService(env, id, now))?.state;

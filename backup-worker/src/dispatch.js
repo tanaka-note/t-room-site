@@ -4,12 +4,13 @@ export function isBackupExportDisabled(service) {
   return service === 'ai' || service === 'downloader';
 }
 
-export function scheduledBackupServices() {
-  return Object.keys(SERVICES).filter(service => service !== 'health' && !isBackupExportDisabled(service));
+export function scheduledBackupServices(env) {
+  return Object.keys(SERVICES).filter(service => service !== 'health' && !isBackupExportDisabled(service)
+    && (service !== 'workout' || Boolean(env?.WORKOUT_DB && env.WORKOUT_DATABASE_ID)));
 }
 
 export async function dispatchBackup(env, service, scheduledTime) {
-  if (!(service === 'diary' || scheduledBackupServices().includes(service)) || !Number.isSafeInteger(scheduledTime) || scheduledTime <= 0 || !env.D1_BACKUPS) throw new Error('BackupDispatchFailed');
+  if (!(service === 'diary' || scheduledBackupServices(env).includes(service)) || !Number.isSafeInteger(scheduledTime) || scheduledTime <= 0 || !env.D1_BACKUPS) throw new Error('BackupDispatchFailed');
   const id = `${service}-${scheduledTime}`;
   try { await env.D1_BACKUPS.create({ id, params: { service, scheduledTime } }); }
   catch {
@@ -26,7 +27,7 @@ export async function dispatchBackup(env, service, scheduledTime) {
 
 export async function dispatchServices(env, scheduledTime) {
   let failed = 0;
-  const services = scheduledBackupServices();
+  const services = scheduledBackupServices(env);
   for (const service of services) {
     try { await dispatchBackup(env, service, scheduledTime); }
     catch { failed++; console.error(JSON.stringify({ event: 'backup_dispatch_failed', service, scheduledTime })); }

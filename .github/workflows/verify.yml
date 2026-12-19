@@ -9,7 +9,7 @@ on:
         description: 'Verify and release one main service (none = verification only)'
         type: choice
         default: none
-        options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar]
+        options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar, workout]
 permissions:
   contents: read
 concurrency:
@@ -81,7 +81,7 @@ jobs:
           VERIFY_TARGET: ${{ matrix.target }}
         run: node tools/install-verify-dependencies.mjs "$VERIFY_TARGET"
       - name: Keep Ubuntu browser dependency downloads bounded
-        if: contains(fromJSON('["tooling","site","cloud","security","diary","billing","payments","household","portfolio","inventory"]'), matrix.target)
+        if: contains(fromJSON('["tooling","site","cloud","security","diary","billing","payments","household","portfolio","workout","inventory"]'), matrix.target)
         run: |
           # Regional Azure/EC2 mirrors stalled installs past the job limit. Preserve suites,
           # components and Signed-By; use the official archive over HTTPS.
@@ -92,7 +92,7 @@ jobs:
           done
           printf '%s\n' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'Acquire::Retries "1";' | sudo tee /etc/apt/apt.conf.d/99troom-network >/dev/null
       - name: Install Chromium only when used
-        if: contains(fromJSON('["tooling","site","cloud","security","diary","billing","payments","household","portfolio"]'), matrix.target)
+        if: contains(fromJSON('["tooling","site","cloud","security","diary","billing","payments","household","portfolio","workout"]'), matrix.target)
         env:
           VERIFY_TARGET: ${{ matrix.target }}
         run: |

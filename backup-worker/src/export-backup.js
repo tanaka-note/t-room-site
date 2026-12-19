@@ -18,7 +18,7 @@ export const DATABASES = {
   health: '620aa524-b2f8-400a-ad53-cb505618a9af', inventory: 'e47d0a7f-7c1b-44b4-98ea-e5db030acd86',
   ai: '94d336e3-66c9-4e45-ae23-6ee34a602b05', downloader: '1e047091-e838-4ec3-899d-62014b283660',
   calendar: 'f9ad73f1-92df-40ef-a363-cf328123589d', household: 'cb41cbc5-53c8-4868-95e1-94d92b7b5289',
-  diary: 'e4677259-db4b-4562-ad82-fe542a1edb75', portfolio: '8fd0d41b-8ce2-42b8-a2e8-8c4461d08b32'
+  diary: 'e4677259-db4b-4562-ad82-fe542a1edb75', portfolio: '8fd0d41b-8ce2-42b8-a2e8-8c4461d08b32', workout: null
 };
 
 export function exportSpec(service,migration) {
@@ -72,7 +72,9 @@ async function schemaMetadata(db, service, spec) {
 
 async function exportRequest(env, service, body, fetcher) {
   if (!/^[a-f0-9]{32}$/.test(env.D1_EXPORT_ACCOUNT_ID || '') || !env.D1_EXPORT_API_TOKEN) throw new Error('ExportUnavailable');
-  const response = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${env.D1_EXPORT_ACCOUNT_ID}/d1/database/${DATABASES[service]}/export`, {
+  const databaseId = service === 'workout' ? env.WORKOUT_DATABASE_ID : DATABASES[service];
+  if (!databaseId || !UUID.test(databaseId)) throw new Error('ExportUnavailable');
+  const response = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${env.D1_EXPORT_ACCOUNT_ID}/d1/database/${databaseId}/export`, {
     // Workers supports manual/follow only. Check response.ok below so every
     // redirect is rejected without sending the API credential to another URL.
     method: 'POST', redirect: 'manual', headers: { Authorization: `Bearer ${env.D1_EXPORT_API_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body)

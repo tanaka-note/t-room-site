@@ -1,0 +1,66 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root { font: 16px system-ui, sans-serif; color: #262626; background: #f7f7f6; }
+body { margin: 0; }
+button, select, input { font: inherit; }
+button, input, select { min-height: 44px; border-radius: 10px; border: 1px solid #c9c9c9; background: #fff; color: #222; padding: .55rem .8rem; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 3px solid #577a68; outline-offset: 2px; }
+.primary { background: #3a5147; color: #fff; border-color: #3a5147; font-weight: 650; }
+#app { max-width: 880px; padding: 1rem max(1rem, env(safe-area-inset-left)) 2rem; margin: auto; }
+.app-header, .heading, .account { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.heading h1, .heading h2 { margin: 0; }
+h1 { font-size: 1.3rem; }
+h2 { font-size: 1.16rem; margin-top: 0; }
+h3 { font-size: 1rem; }
+#tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; margin: 1rem 0; }
+#tabs button { background: transparent; font-size: .92rem; padding-inline: .15rem; }
+#tabs [aria-current] { background: #e8ede9; border-color: #708176; font-weight: 650; }
+#app > section { padding: 1rem; border: 1px solid #ddd; border-radius: 16px; background: white; }
+.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: .6rem; margin: .8rem 0; }
+.total { border: 1px solid #ddd; border-radius: 12px; padding: .8rem; }
+.total span, .minor { display: block; color: #505050; font-size: .82rem; }
+.total strong { font-size: clamp(1.3rem, 6vw, 2rem); font-variant-numeric: tabular-nums; }
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 1rem; text-align: center; gap: .25rem; }
+.calendar span, .calendar button { padding: .4rem 0; align-content: center; min-width: 0; }
+.calendar [data-recorded] { background: #e4eee7; border-color: #788b7d; font-weight: 700; }
+.calendar .today { outline: 1px solid #647467; outline-offset: -3px; }
+.list { display: grid; gap: .5rem; margin: .7rem 0; }
+.list button { text-align: left; }
+.fields { display: flex; flex-wrap: wrap; gap: .6rem; margin: .7rem 0; }
+.fields > * { flex: 1 1 130px; min-width: 0; }
+label:not(.check) { display: grid; gap: .3rem; }
+label select { width: 100%; }
+input { width: 100%; }
+.check { display: inline-flex; align-items: center; gap: .35rem; }
+.check input { width: auto; margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: .2rem .65rem; }
+fieldset { border: 1px solid #ccc; border-radius: 10px; margin: .7rem 0; }
+dialog { width: min(calc(100% - 1rem), 620px); padding: 0; border: 1px solid #d2d2d2; border-radius: 16px; }
+dialog::backdrop { background: rgb(0 0 0 / .38); }
+.dialog-content { padding: 1rem; }
+.dialog-content > .primary { margin-top: .4rem; }
+dialog .heading { margin-bottom: .5rem; }
+.item { margin: .6rem 0; border: 1px solid #ddd; padding: .65rem; border-radius: 12px; }
+.item h3 { margin: 0; }
+.item .fields button { width: 100%; white-space: nowrap; }
+.item .fields > * { flex: 1 1 75px; }
+[role="alert"] { color: #902d29; }
+[role="alert"]:empty, [role="status"]:empty { display: none; }
+#home-calendar .weekday { font-size: .81rem; color: #555; }
+#app-status { background: #ecefeb; border-radius: 8px; padding: .6rem; }
+#day-conflict { border: 1px solid #987448; border-radius: 10px; padding: .6rem; }
+.counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: .4rem; }
+.counts > span { background: #f3f4f2; padding: .55rem; border-radius: 8px; }
+.chart { width: 100%; height: 138px; display: block; border: 1px solid #ddd; border-radius: 10px; touch-action: pan-y; }
+figure { margin: .8rem 0; }
+figcaption { font-variant-numeric: tabular-nums; min-height: 1.5rem; margin-top: .25rem; }
+.bottom-wheel { margin: auto auto 0; border-radius: 16px 16px 0 0; }
+.number-frame { position: relative; }
+#number-columns { display: flex; gap: 1rem; }
+.number-wheel { flex: 1; height: 220px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; padding-block: 88px; }
+.number-wheel button { display: block; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; scroll-snap-align: center; font-variant-numeric: tabular-nums; }
+.number-wheel button[aria-selected="true"] { font-weight: 750; }
+.number-highlight { position: absolute; top: 88px; height: 44px; inset-inline: 0; border-block: 1px solid #aab5ac; background: rgb(152 174 160 / .14); pointer-events: none; }
+footer { margin: 1rem 0; }

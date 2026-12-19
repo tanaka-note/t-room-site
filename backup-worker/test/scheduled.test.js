@@ -8,7 +8,7 @@ import {getBackupSnapshot} from '../src/browser.js';
 import {database,d1,Bucket} from './fixtures.mjs';
 import {dispatchServices,scheduledBackupServices} from '../src/dispatch.js';
 
-const ids=Object.keys(SERVICES).filter(id=>!['health','ai','downloader'].includes(id));
+const ids=Object.keys(SERVICES).filter(id=>!['health','ai','downloader','workout'].includes(id));
 const scheduledTime=Date.now();
 // Execute the actual entrypoint; only the Workers-only RPC base class and its
 // imports are supplied by the fixture. The scheduled handler is never replaced.
@@ -32,6 +32,14 @@ test('actual Cron uses Workflow dispatch without running legacy captures when th
  const h=harness(async()=>{throw new Error('legacy path');}),created=[];
  await h.run({D1_BACKUPS:{async create(job){created.push(job.params.service);}}});
  assert.deepEqual(created,ids);assert.deepEqual(h.calls,[]);assert.equal(h.summary(),undefined);
+});
+test('Workout scheduled backup starts once the isolated database binding is configured', async t => {
+  t.mock.method(console, 'log', () => {});
+  const created = [];
+  const h = harness(async () => { throw new Error('legacy path'); });
+  await h.run({ WORKOUT_DB: {}, WORKOUT_DATABASE_ID: crypto.randomUUID(),
+    D1_BACKUPS: { async create(job) { created.push(job.params.service); } } });
+  assert.deepEqual(created.filter(service => service === 'workout'), ['workout']);
 });
 function checkSummary(h,expected) {
  assert.deepEqual(h.calls,ids,'every service must be attempted before the invocation finishes');
