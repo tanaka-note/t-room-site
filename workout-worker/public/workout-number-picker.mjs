@@ -3,19 +3,25 @@ import { $, node, button } from './workout-dom.mjs';
 
 export const numberLabels = Object.freeze({ weight: '重量', reps: '回数', sets: 'セット数' });
 
+const optionHeight = 44;
+
 function numericColumn({ label, minimum, maximum, initial, display }) {
   const column = node('div', null, 'number-wheel');
   column.tabIndex = 0;
   column.setAttribute('role', 'listbox');
   column.setAttribute('aria-label', label);
-  const value = () => Math.min(maximum, Math.max(minimum, minimum + Math.round(column.scrollTop / 44)));
+  const clamp = number => Math.min(maximum, Math.max(minimum, number));
+  const value = () => clamp(minimum + Math.round(column.scrollTop / optionHeight));
   const select = () => {
     const active = column.children[value() - minimum];
     column.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
     active?.setAttribute('aria-selected', 'true');
     if (active) column.setAttribute('aria-activedescendant', active.id);
   };
-  const scroll = number => { column.scrollTop = (number - minimum) * 44; select(); };
+  const scroll = number => {
+    column.scrollTo({ top: (clamp(number) - minimum) * optionHeight, behavior: 'instant' });
+    select();
+  };
   const fragment = document.createDocumentFragment();
   for (let number = minimum; number <= maximum; number++) {
     const item = button(display(number), () => scroll(number));
@@ -26,14 +32,24 @@ function numericColumn({ label, minimum, maximum, initial, display }) {
     fragment.append(item);
   }
   column.append(fragment);
-  column.onscroll = select;
+  // Match the date wheel: one option per mouse wheel event, native snapping for touch.
+  column.addEventListener('wheel', event => {
+    if (!event.deltaY) return;
+    event.preventDefault();
+    scroll(value() + Math.sign(event.deltaY));
+  }, { passive: false });
+  let scrollTimer;
+  column.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(select, 80);
+  }, { passive: true });
   column.onkeydown = event => {
     if (event.key === 'Enter') { event.preventDefault(); $('number-done').click(); return; }
     const steps = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 };
     if (!Object.hasOwn(steps, event.key) && !['Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const next = event.key === 'Home' ? minimum : event.key === 'End' ? maximum : value() + steps[event.key];
-    scroll(Math.min(maximum, Math.max(minimum, next)));
+    scroll(next);
   };
   return { column, value, initialize: () => scroll(initial) };
 }

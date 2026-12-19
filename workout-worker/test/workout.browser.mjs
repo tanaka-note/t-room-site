@@ -71,6 +71,37 @@ try {
   await page.locator('#add-line').click();
   assert.match(await page.locator('[data-field=reps]').textContent(), /12回/);
   assert.match(await page.locator('[data-field=sets]').textContent(), /未入力/);
+  async function expectWheelOption(selector, text) {
+    await page.waitForFunction(({ selector, text }) =>
+      document.querySelector(selector)?.querySelector('[aria-selected="true"]')?.textContent === text,
+    { selector, text });
+  }
+
+  await page.locator('#day-date').click();
+  const day = Number((await page.locator('#day-date').inputValue()).slice(-2));
+  await expectWheelOption('#date-wheel-day', day + '日');
+  await page.locator('#date-wheel-day').hover();
+  await page.mouse.wheel(0, day > 1 ? -480 : 480);
+  await expectWheelOption('#date-wheel-day', (day > 1 ? day - 1 : day + 1) + '日');
+  await page.locator('#date-wheel-cancel').click();
+  await page.locator('#date-wheel-dialog').waitFor({ state: 'hidden' });
+
+  for (const [field, index, before, after] of [
+    ['weight', 1, '1 kg', '2 kg'], ['weight', 2, '.00', '.01'],
+    ['reps', 1, '12', '13'], ['sets', 1, '1', '2']
+  ]) {
+    const selector = '#number-columns .number-wheel:nth-child(' + index + ')';
+    await page.locator('[data-field=' + field + ']').click();
+    await expectWheelOption(selector, before);
+    await page.locator(selector).hover();
+    await page.mouse.wheel(0, 480);
+    await expectWheelOption(selector, after);
+    await page.mouse.wheel(0, -480);
+    await expectWheelOption(selector, before);
+    await page.locator('[data-close=number-dialog]').click();
+    await page.locator('#number-dialog').waitFor({ state: 'hidden' });
+  }
+
   async function wheel(field, index, keys) {
     await page.locator('[data-field=' + field + ']').last().click();
     const column = page.locator('.number-wheel').nth(index);
@@ -114,6 +145,12 @@ try {
   assert.match(await page.locator('[data-field=sets]').last().textContent(), /未入力/);
   assert.equal(await page.evaluate(() => document.dispatchEvent(new Event('troom:before-auto-update', { cancelable: true }))), false);
   const pendingLines = await page.locator('#day-lines .item').count();
+  await page.locator('#day-lines .item').last().getByRole('button', { name: '削除', exact: true }).click();
+  assert.equal(await page.locator('#confirm-message').textContent(), 'この記録を削除しますか？ 保存すると集計に反映されます。');
+  assert.equal(await page.locator('#confirm-action').textContent(), '記録を削除');
+  await page.locator('[data-close=confirm-dialog]').click();
+  await page.locator('#confirm-dialog').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#day-lines .item').count(), pendingLines);
   await page.locator('#add-inline-exercise').click();
   await page.locator('#exercise-name').fill('保存しない種目');
   await page.locator('[data-close=exercise-dialog]').click();
