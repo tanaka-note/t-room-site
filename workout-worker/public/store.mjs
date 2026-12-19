@@ -194,7 +194,9 @@ export function createStore(api, session, keys, check) {
       const writes = [];
       if (kind === 'exercise') {
         if (!exerciseValid(value)) throw new Error('種目名と部位を確認してください。');
-        writes.push(await encryptRow(keys, config, kind, value));
+        const existing = exercises.get(value.id);
+        const registeredRevision = existing ? existing.registeredRevision : expectedRevision + 1;
+        writes.push(await encryptRow(keys, config, kind, { ...value, registeredRevision }));
       } else {
         if (!dateValid(value.id) || (value.lines.length && !dayValid(value))) throw new Error('実施日、重量、回数、セット数を確認してください。');
         if (value.lines.some(line => !exercises.has(line.exerciseId))) throw new Error('この種目を取得できません。');
