@@ -3,9 +3,11 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fixture } from './fixture.mjs';
+import { imageFixture } from './image-fixture.mjs';
 const require = createRequire(new URL('../../diary-worker/package.json', import.meta.url));
 const { chromium } = require('playwright');
-const client = fixture();
+const media = await imageFixture();
+const client = fixture(undefined, media.bindings);
 const mime = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css' };
 const server = createServer(async (req, res) => {
   try {
@@ -79,6 +81,11 @@ try {
   await editor.getByLabel('科目').selectOption('contributions');
   await editor.getByLabel('学習範囲').fill('延納');
   await editor.getByLabel('学んだポイント', { exact: true }).fill('納期限を復習');
+  const sample = await browser.newPage({ viewport: { width: 180, height: 100 } });
+  await sample.setContent('<p>学習記録 fixture</p>');
+  const image = await sample.screenshot();
+  await sample.close();
+  await editor.locator('#record-image-files').setInputFiles({ name: '資料.png', mimeType: 'image/png', buffer: image });
   const updateDeferred = await page.evaluate(() => !document.dispatchEvent(new Event('troom:before-auto-update', { cancelable: true })));
   assert.equal(updateDeferred, true);
   await editor.getByRole('button', { name: '保存する' }).click();
@@ -92,6 +99,16 @@ try {
   assert.equal(await page.locator('#search').inputValue(), '');
   assert.equal(await page.locator('#search').evaluate(el => el === document.activeElement), true);
   await page.getByRole('button', { name: /記録を編集/ }).click();
+  await editor.getByRole('button', { name: '資料.pngを見る' }).click();
+  const photoDialog = page.locator('#study-photo-dialog[open]');
+  await photoDialog.locator('#photo-viewer-image:visible').waitFor();
+  const stage = photoDialog.locator('#study-photo-stage');
+  const bounds = await stage.boundingBox();
+  await stage.dispatchEvent('wheel', { deltaY: -360, cancelable: true, clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2 });
+  assert.notEqual(await photoDialog.locator('#study-photo-zoom').innerText(), '100%');
+  await photoDialog.getByRole('button', { name: '画像を閉じる' }).click();
+  await photoDialog.waitFor({ state: 'hidden' });
+  assert.equal(await editor.isVisible(), true);
   await minutes.click();
   assert.equal(await minuteWheel.getByRole('option', { selected: true }).innerText(), '20分');
   await minuteWheel.press('ArrowDown');
@@ -129,4 +146,5 @@ try {
   await browser.close();
   await new Promise(done => server.close(done));
   client.close();
+  await media.close();
 }

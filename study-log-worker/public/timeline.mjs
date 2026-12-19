@@ -33,6 +33,7 @@ export function createTimeline(api, edit) {
     header.append(node('h4', SUBJECTS[record.subject]), node('span', durationLabel(record.minutes), 'record-length'), trigger);
     item.append(header);
     if (record.scope) item.append(node('p', record.scope));
+    if (record.imageCount) item.append(node('p', '画像 ' + record.imageCount + '枚', 'image-count'));
     if (record.points) {
       const detail = node('details');
       detail.open = expanded.has(record.id);

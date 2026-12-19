@@ -13,6 +13,10 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "study-log-db", "database_id": "d46d6f39-f5a8-4aed-9804-a21e06764e09", "migrations_dir": "migrations" }
   ],
+  "r2_buckets": [
+    { "binding": "STUDY_IMAGES", "bucket_name": "t-room-study-log-images" },
+    { "binding": "STUDY_IMAGE_BACKUP", "bucket_name": "t-room-study-log-image-backups" }
+  ],
   "services": [{ "binding": "SECURITY", "service": "t-room-security" }],
   "queues": { "producers": [{ "binding": "SECURITY_AUDIT", "queue": "t-room-security-audit" }] },
   "vars": { "SESSION_VERSION": "1", "PASSKEY_ENABLED": "true" },

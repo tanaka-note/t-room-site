@@ -1,5 +1,6 @@
 // Generated from checked-in migrations using Node SQLite; review alongside schema changes.
 import { digest } from './integrity.js';
+import { STUDY_IMAGES_MIGRATION } from './registry.js';
 import { BILLING_ENCRYPTED_MIGRATION, SECURITY_BILLING_MIGRATION } from './billing-encrypted.js';
 const EXPECTED = {
   "study-log": "5738cfefa03c8a8137e9089627b18202886d558a724f9d1dbd34443a107f07a0",
@@ -81,6 +82,7 @@ export async function assertSchema(service, rows) {
   const fingerprint = await digest(new TextEncoder().encode(JSON.stringify(schema)));
   if (service === 'security' && fingerprint === '001b189dc566cc705fc6485ff24e46fdc46830a83848c29f2414350bf7cb6afb') return; // 0035 Workout link schema.
   if (service === 'security' && fingerprint === 'f458c0cb51db0bde0ffd79e588578b43a031b3d3da5548c23df29b6b6396f61f') return; // 0036 Study Log link schema.
+  if(service === 'study-log' && fingerprint === 'ed81a8b1da0415d76bb56fcb43546462b1375812b3c54f68112b95beaac849a9') return;
   if(!reviewedSchemaMatches(service, EXPECTED[service], fingerprint)) throw new Error('SchemaReviewRequired');
 }
 // These fragments are pinned to the candidate SQL, including all old-writer
@@ -93,6 +95,7 @@ export async function assertEncryptedSchema(service,rows) {
   await assertSchema(service,rows.filter(row=>!encrypted(row)));
 }
 export async function assertArchiveSchema(service,migration,rows) {
+  if (service === 'study-log' && rows.some(row => row.name === 'study_log_images') !== (migration === STUDY_IMAGES_MIGRATION)) throw new Error('SchemaReviewRequired');
   if (service==='billing' && migration===BILLING_ENCRYPTED_MIGRATION) {
     if (!rows.some(row=>row.name==='billing_encryption_live_ledgers')) throw new Error('SchemaReviewRequired');
     return assertSchema(service,rows);

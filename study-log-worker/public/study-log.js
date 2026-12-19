@@ -33,21 +33,22 @@ function watchExpiry() {
     Math.max(0, session.expiresAt * 1000 - Date.now()));
 }
 
-async function api(path, body, { signal, foreground = true } = {}) {
+async function api(path, body, { signal, foreground = true, headers: extraHeaders, blob = false } = {}) {
   const current = generation, context = session?.sessionContext;
-  const headers = {};
+  const raw = body instanceof Blob;
+  const headers = { ...extraHeaders };
   if (context && path !== '/passkey/handoff') headers['X-Study-Log-Session'] = context;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json';
   if (foreground && !document.hidden && Date.now() - activity < 60000) headers['X-Troom-Activity'] = 'foreground';
   let response;
   try {
-    response = await fetch('./api' + path, { method: body === undefined ? 'GET' : 'POST', headers, signal,
-      cache: 'no-store', credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
+    response = await fetch('./api' + path, { method: body === undefined ? 'GET' : raw ? 'PUT' : 'POST', headers, signal,
+      cache: 'no-store', credentials: 'same-origin', body: raw || body === undefined ? body : JSON.stringify(body) });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     throw new Error('通信できませんでした。もう一度お試しください。');
   }
-  const value = await response.json().catch(() => ({}));
+  const value = blob && response.ok ? await response.blob() : await response.json().catch(() => ({}));
   if (current !== generation || signal?.aborted) throw new DOMException('ログイン状態が変わりました。', 'AbortError');
   if (response.status === 401 && context) reset('ログイン状態が変わりました。パスキーでログインしてください。');
   if (!response.ok) throw Object.assign(new Error(value.error || '処理を完了できませんでした。'), { status: response.status });

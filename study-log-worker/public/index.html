@@ -61,21 +61,22 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="theme-color" content="#f4f7f6">
   <title>学習記録</title>
-  <meta name="troom-app-build" content="study-log-446c0d4886d4">
+  <meta name="troom-app-build" content="study-log-5db36a32a844">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=study-log-446c0d4886d4">
-  <link rel="stylesheet" href="./study-log.css?v=study-log-446c0d4886d4">
-  <link rel="stylesheet" href="./tlain-login.css?v=study-log-446c0d4886d4">
-  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-446c0d4886d4">
-  <link rel="stylesheet" href="./date-wheel.css?v=study-log-446c0d4886d4">
-  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-446c0d4886d4">
-  <script src="./passkey-client.js?v=study-log-446c0d4886d4" defer></script>
-  <script src="./tlain-login.js?v=study-log-446c0d4886d4" defer></script>
-  <script src="./dialog-navigation.js?v=study-log-446c0d4886d4" defer></script>
-  <script src="./troom-date-picker.js?v=study-log-446c0d4886d4" defer></script>
-  <script src="./date-wheel.js?v=study-log-446c0d4886d4" defer></script>
-  <script type="module" src="./study-log.js?v=study-log-446c0d4886d4"></script>
-  <script src="/assets/pwa-auto-update.js?v=study-log-446c0d4886d4" defer></script>
+  <meta name="troom-service-worker" content="./sw.js?v=study-log-5db36a32a844">
+  <link rel="stylesheet" href="./study-images.css?v=study-log-5db36a32a844">
+  <link rel="stylesheet" href="./study-log.css?v=study-log-5db36a32a844">
+  <link rel="stylesheet" href="./tlain-login.css?v=study-log-5db36a32a844">
+  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-5db36a32a844">
+  <link rel="stylesheet" href="./date-wheel.css?v=study-log-5db36a32a844">
+  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-5db36a32a844">
+  <script src="./passkey-client.js?v=study-log-5db36a32a844" defer></script>
+  <script src="./tlain-login.js?v=study-log-5db36a32a844" defer></script>
+  <script src="./dialog-navigation.js?v=study-log-5db36a32a844" defer></script>
+  <script src="./troom-date-picker.js?v=study-log-5db36a32a844" defer></script>
+  <script src="./date-wheel.js?v=study-log-5db36a32a844" defer></script>
+  <script type="module" src="./study-log.js?v=study-log-5db36a32a844"></script>
+  <script src="/assets/pwa-auto-update.js?v=study-log-5db36a32a844" defer></script>
 </head>
 <body>
   <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
@@ -148,6 +149,21 @@
       <label>学習範囲<input id="record-scope" maxlength="300" placeholder="例　概算保険料の延納" autocomplete="off"></label>
       <label>学んだポイント<textarea id="record-points" rows="5" maxlength="4000" aria-describedby="points-help"></textarea></label>
       <p id="points-help" class="hint">何が分かった？ どこで迷った？ 次に何を復習する？</p>
+      <section class="editor-photo-section" aria-labelledby="study-editor-photo-title">
+        <div class="editor-photo-head">
+          <strong id="study-editor-photo-title">写真</strong>
+          <button id="record-image-add" class="secondary-button" type="button">写真を追加</button>
+        </div>
+        <input id="record-image-files" type="file" accept="image/*" multiple hidden>
+        <div id="record-image-drop" class="photo-drop-zone" role="button" tabindex="0" aria-controls="record-image-files" aria-label="画像を選択またはドラッグ＆ドロップして追加">
+          <span class="photo-drop-icon" aria-hidden="true">＋</span>
+          <strong>画像をここへドラッグ＆ドロップ</strong>
+          <span>またはタップして選択（複数枚対応）</span>
+        </div>
+        <ul id="record-images" class="editor-photo-list"></ul>
+        <button id="image-more" type="button" hidden>画像をもっと見る</button>
+        <p id="image-status" class="status" role="status"></p>
+      </section>
       <p id="save-status" role="alert" class="status"></p>
       <footer class="dialog-actions"><button id="delete-record" class="danger" type="button" hidden>削除</button><button id="save" class="primary" type="submit">保存する</button></footer>
     </form>
@@ -166,6 +182,21 @@
         <button data-close="delete-dialog" type="button" autofocus>キャンセル</button>
         <button id="delete-confirm" class="danger" type="button">削除する</button>
       </footer>
+    </div>
+  </dialog>
+
+  <dialog id="study-photo-dialog" class="study-photo-dialog" aria-labelledby="study-photo-title">
+    <div id="study-photo-shell" class="study-photo-shell">
+      <header class="study-photo-head">
+        <div><h2 id="study-photo-title">学習画像</h2><p id="study-photo-date"></p></div>
+        <button id="study-photo-zoom" type="button" aria-label="元の大きさに戻す">100%</button>
+        <button type="button" data-close="study-photo-dialog" aria-label="画像を閉じる">×</button>
+      </header>
+      <div id="study-photo-stage" class="study-photo-stage">
+        <img id="photo-viewer-image" alt="" draggable="false" hidden>
+        <p id="study-photo-status" role="status" hidden></p>
+      </div>
+      <footer class="study-photo-footer"><p id="study-photo-file"></p><a id="study-photo-download" href="#">元画像を保存</a></footer>
     </div>
   </dialog>
 

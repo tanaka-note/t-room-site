@@ -1148,8 +1148,19 @@ export function cloudVersionsSpec() {
     tables:[...spec.tables,{name:'cloud_file_versions',columns:versionColumns,sourceColumns:versionColumns.join(',')}],
     knownTables:[...spec.knownTables,'cloud_file_versions']};
 }
+export const STUDY_IMAGES_MIGRATION = '0002_study_log_images.sql';
+const studyImageColumns = ['record_id','id','file_name','content_type','byte_size','sha256','created_at','removed_at'];
+
 export function archiveSpec(service,migration) {
   const spec=SERVICES[service];
+  if (service === 'study-log' && migration === STUDY_IMAGES_MIGRATION) {
+    const tables = [
+      ...spec.tables,
+      { name: 'study_log_deleted_records', columns: ['id'], sourceColumns: 'id' },
+      { name: 'study_log_images', columns: studyImageColumns, sourceColumns: studyImageColumns.join(',') }
+    ];
+    return { ...spec, migration, tables, knownTables: tables.map(table => table.name) };
+  }
   if(service==='cloud'&&migration===CLOUD_VERSIONS_MIGRATION)return cloudVersionsSpec();
   if (service === 'cloud' && migration === '0012_favorites.sql') {
     const legacyColumn = column => column !== 'trash_operation_id' && column !== 'purge_id';

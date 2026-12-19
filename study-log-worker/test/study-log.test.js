@@ -115,6 +115,7 @@ test('all-time total includes earlier records and a confirmed revision-checked d
   for (let attempt = 0; attempt < 2; attempt++) {
     assert.equal((await client.request('/records/delete', deletion)).status, 200);
   }
+  assert.equal((await client.request('/records', current)).status, 409);
   const list = await (await client.request('/records')).json();
   assert.deepEqual(list.records.map(record => record.id), [old.id]);
   assert.deepEqual(list.summary, { week: 0, month: 0, total: 45 });

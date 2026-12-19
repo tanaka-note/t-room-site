@@ -28,8 +28,9 @@ async function saveRecord(db, data) {
   const write = revision === 0
     ? db.prepare(`INSERT INTO study_log_records
       (id, study_date, duration_minutes, subject, study_scope, points, search_text, created_at, revision, last_operation_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT (id) DO NOTHING`)
-      .bind(id, date, minutes, subject, scope, points, search, new Date().toISOString(), operation)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM study_log_deleted_records WHERE id=?)
+      ON CONFLICT (id) DO NOTHING`)
+      .bind(id, date, minutes, subject, scope, points, search, new Date().toISOString(), operation, id)
     : db.prepare(`UPDATE study_log_records SET study_date=?, duration_minutes=?, subject=?, study_scope=?, points=?,
       search_text=?, revision=revision+1, last_operation_id=? WHERE id=? AND revision=?`)
       .bind(date, minutes, subject, scope, points, search, operation, id, revision);
@@ -50,7 +51,9 @@ async function deleteRecord(db, { id, revision }) {
   if (typeof id !== 'string' || !UUID.test(id) || !Number.isSafeInteger(revision) || revision < 1) {
     throw new HttpError(400, '記録を開き直してください。');
   }
-  const [, existing] = await db.batch([
+  const [, , existing] = await db.batch([
+    db.prepare(`INSERT INTO study_log_deleted_records (id)
+      SELECT id FROM study_log_records WHERE id=? AND revision=? ON CONFLICT (id) DO NOTHING`).bind(id, revision),
     db.prepare('DELETE FROM study_log_records WHERE id=? AND revision=?').bind(id, revision),
     db.prepare('SELECT id FROM study_log_records WHERE id=?').bind(id)
   ]);
@@ -93,7 +96,8 @@ async function listRecords(db, query) {
   const today = japanToday();
   const { week, month } = currentPeriods(today);
   const page = db.prepare(`SELECT ${columns},
-    (SELECT SUM(d.duration_minutes) FROM study_log_records d WHERE d.study_date=r.study_date) AS dayTotal
+    (SELECT SUM(d.duration_minutes) FROM study_log_records d WHERE d.study_date=r.study_date) AS dayTotal,
+    (SELECT COUNT(*) FROM study_log_images p WHERE p.record_id=r.id AND p.removed_at IS NULL) AS imageCount
     FROM study_log_records r ${where} ORDER BY r.study_date DESC, r.created_at DESC, r.id DESC LIMIT ${PAGE + 1}`).bind(...args);
   const summary = db.prepare(`SELECT COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS week,
     COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS month,
