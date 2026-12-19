@@ -711,6 +711,100 @@
       "deployCommand": "pnpm run deploy"
     },
     {
+      "id": "workout",
+      "name": "ワークアウト",
+      "publicUrls": [
+        "https://tanaka-note.com/workout/"
+      ],
+      "entrypoints": [
+        "workout-worker/public/index.html"
+      ],
+      "buildRoots": [
+        "workout-worker/public"
+      ],
+      "buildFiles": [
+        "workout-worker/src/index.js",
+        "workout-worker/src/records.js",
+        "workout-worker/src/http.js",
+        "assets/passkey-rolling.mjs",
+        "assets/session-policy.mjs",
+        "assets/security-audit-worker.js",
+        "tools/shared/tlain-login.css",
+        "tools/shared/tlain-login.js",
+        "tools/shared/pwa-install.js",
+        "security-worker/public/passkey-client.js",
+        "cloud-worker/public/crypto-vault.js",
+        "household-worker/public/household-crypto.mjs",
+        "diary-worker/public/dialog-navigation.js",
+        "payments-worker/public/troom-date-picker.js",
+        "payments-worker/public/troom-date-picker.css",
+        "payments-worker/public/date-wheel.js",
+        "payments-worker/public/date-wheel.css"
+      ],
+      "assetCopies": [
+        {
+          "source": "tools/shared/tlain-login.css",
+          "copy": "workout-worker/public/tlain-login.css"
+        },
+        {
+          "source": "tools/shared/tlain-login.js",
+          "copy": "workout-worker/public/tlain-login.js"
+        },
+        {
+          "source": "tools/shared/pwa-install.js",
+          "copy": "workout-worker/public/pwa-install.js"
+        },
+        {
+          "source": "security-worker/public/passkey-client.js",
+          "copy": "workout-worker/public/passkey-client.js"
+        },
+        {
+          "source": "cloud-worker/public/crypto-vault.js",
+          "copy": "workout-worker/public/crypto-vault.js"
+        },
+        {
+          "source": "household-worker/public/household-crypto.mjs",
+          "copy": "workout-worker/public/household-crypto.mjs"
+        },
+        {
+          "source": "diary-worker/public/dialog-navigation.js",
+          "copy": "workout-worker/public/dialog-navigation.js"
+        },
+        {
+          "source": "payments-worker/public/troom-date-picker.js",
+          "copy": "workout-worker/public/troom-date-picker.js"
+        },
+        {
+          "source": "payments-worker/public/troom-date-picker.css",
+          "copy": "workout-worker/public/troom-date-picker.css"
+        },
+        {
+          "source": "payments-worker/public/date-wheel.js",
+          "copy": "workout-worker/public/date-wheel.js"
+        },
+        {
+          "source": "payments-worker/public/date-wheel.css",
+          "copy": "workout-worker/public/date-wheel.css"
+        }
+      ],
+      "buildConstants": [
+        "workout-worker/public/build.js"
+      ],
+      "buildMode": "content-hash",
+      "serviceWorker": "workout-worker/public/sw.js",
+      "serviceWorkerUrl": "./sw.js",
+      "serviceWorkerBuildConstant": "APP_BUILD_ID",
+      "cachePrefix": "t-room-workout-",
+      "cacheNameConstant": "CACHE_NAME",
+      "precacheConstant": "STATIC_ASSETS",
+      "precacheMode": "html",
+      "manifest": "workout-worker/public/manifest.webmanifest",
+      "twa": null,
+      "deployTarget": "t-room-workout",
+      "deployCwd": "workout-worker",
+      "deployCommand": "pnpm exec wrangler deploy"
+    },
+    {
       "id": "portfolio",
       "name": "資産運用報告（編集対応）",
       "publicUrls": [

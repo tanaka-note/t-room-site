@@ -6,7 +6,7 @@ import {householdAutomaticContext} from './household-automatic.js';
 import { billingKeyRecipients, billingVaultContext, enrollBillingVault } from "./billing-vaults.js";
 import { isValidSessionSecret, requireSessionSecret } from "../../assets/session-secret.mjs";
 import { lineBrowserResponse } from "../../assets/line-browser-worker.mjs";
-import { accountDisplayName, identityDisplayName, auditDisplayNames, OWNER_DISPLAY_NAME } from "../../assets/account-display.mjs";
+import { accountDisplayName, identityDisplayName, auditDisplayNames, OWNER_DISPLAY_NAME, TANAKA_NAME } from "../../assets/account-display.mjs";
 import { cleanupDisabledIdentities } from "./identity-cleanup.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { sessionCookieValue, sessionPolicyForAuthMethod } from "../../assets/session-policy.mjs";
@@ -59,13 +59,15 @@ const SERVICE_REGISTRY = Object.freeze({
   payments: Object.freeze({ displayName: "支払明細", binding: "PAYMENTS_AUTH" }),
   household: Object.freeze({ displayName: "家計簿", binding: "HOUSEHOLD_AUTH" }),
   calendar: Object.freeze({ displayName: "カレンダー", binding: "CALENDAR_AUTH" }),
-  portfolio: Object.freeze({ displayName: "資産運用報告", binding: "PORTFOLIO_AUTH" })
+  portfolio: Object.freeze({ displayName: "資産運用報告", binding: "PORTFOLIO_AUTH" }),
+  workout: Object.freeze({ displayName: "ワークアウト", binding: "WORKOUT_AUTH" })
 });
 const PRIMARY_ADMIN_CORE_LINKS = new Set([
   "cloud\u0000admin\u0000",
   "diary\u0000main-admin\u0000",
   "diary\u0000main-user\u0000",
-  "billing\u0000owner\u0000"
+  "billing\u0000owner\u0000",
+  "workout\u0000owner\u0000"
 ]);
 const REGISTERED_IDENTITY_AUDIT_EVENTS = Object.freeze([
   "identity_approved",
@@ -75,7 +77,7 @@ const REGISTERED_IDENTITY_AUDIT_EVENTS = Object.freeze([
   "session_resume"
 ]);
 const ACTIVE_SESSION_START_EVENTS = new Set(["password_login_success", "passkey_login_success"]);
-const ACTIVE_SESSION_SERVICE_IDS = Object.freeze(["cloud", "diary", "billing", "inventory", "payments", "household", "calendar", "portfolio"]);
+const ACTIVE_SESSION_SERVICE_IDS = Object.freeze(["cloud", "diary", "billing", "inventory", "payments", "household", "calendar", "portfolio", "workout"]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -188,13 +190,24 @@ export default class SecurityWorker extends WorkerEntrypoint {
   }
 
   async getBillingRecoveryContext(input) {
+    return this.#getPrimaryAdminRecoveryContext(input, "billing");
+  }
+
+  async getWorkoutRecoveryContext(input) {
+    if (input?.service !== "workout" || input.identityId !== PRIMARY_ADMIN_ID || input.serviceAccountId !== "owner") return null;
+    const ledger = await this.passkeyRollingSession({ ...input, action: "read" });
+    if (!ledger.valid) return null;
+    return this.#getPrimaryAdminRecoveryContext(input, "workout");
+  }
+
+  async #getPrimaryAdminRecoveryContext(input, service) {
     const env = this.env;
-    if (input?.service !== "billing" || input.serviceAccountId !== "owner" || input.identityId !== PRIMARY_ADMIN_ID
+    if (input?.service !== service || input.serviceAccountId !== "owner" || input.identityId !== PRIMARY_ADMIN_ID
       || !(await validatePasskeySession(env, input)).valid) return null;
     const credential = await activeCredential(env, input.credentialId);
     if (!credential?.is_security_admin || !credential.prf_enabled || credential.identity_id !== PRIMARY_ADMIN_ID) return null;
-    const billingAccount = await env.BILLING_AUTH.describeAccount({ accountId: input.serviceAccountId });
-    if (!billingAccount?.valid || billingAccount.role !== "owner") return null;
+    const serviceAccount = await serviceProvider(env, service).describeAccount({ accountId: input.serviceAccountId });
+    if (!serviceAccount?.valid || serviceAccount.role !== "owner") return null;
     const link = (await activeLinks(env, PRIMARY_ADMIN_ID, "cloud", input.credentialId))
       .find(candidate => candidate.service_account_id === "admin");
     if (!link) return null;
@@ -537,7 +550,7 @@ async function authenticationOptions(request, env) {
     ORDER BY c.registered_at ASC`);
   const rows = await (["security", "cloud"].includes(service) ? statement.all() : statement.bind(service).all());
   if (!(rows.results || []).length) throw new HttpError(404, "パスキーが登録されていません。管理者からの招待を確認してください。");
-  const extensions = (["security", "cloud", "household", "billing"].includes(service)||(service==="diary"&&diaryKeysEnabled(env)))
+  const extensions = (["security", "cloud", "household", "billing", "workout"].includes(service)||(service==="diary"&&diaryKeysEnabled(env)))
     ? prfAuthenticationExtensions(rows.results)
     : undefined;
   const options = await generateAuthenticationOptions({
@@ -2011,6 +2024,7 @@ async function validateServiceLinks(env, input, { identityId = null, admin = nul
     const accountId = normalizeText(item.accountId, 100);
     const rootFolderId = item.rootFolderId == null || item.rootFolderId === "" ? null : Number(item.rootFolderId);
     if (!service || !accountId) throw new HttpError(400, "サービス連携を確認してください。");
+    if (service === "workout") throw new HttpError(403, "ワークアウトは第一管理者の既定連携です。");
     if (["inventory", "payments"].includes(service)) {
       if (invitation || identityId !== PRIMARY_ADMIN_ID || admin?.identityId !== PRIMARY_ADMIN_ID || accountId !== "owner") {
         throw new HttpError(403, `${SERVICE_REGISTRY[service].displayName}は第一管理者本人のアカウントだけに連携できます。`);
@@ -2123,7 +2137,8 @@ async function ensurePrimaryAdminRecords(env) {
     { service: "cloud", accountId: "admin", rootFolderId: null, displayLabel: OWNER_DISPLAY_NAME },
     { service: "diary", accountId: "main-admin", rootFolderId: null, displayLabel: OWNER_DISPLAY_NAME },
     { service: "diary", accountId: "main-user", rootFolderId: null, displayLabel: "田中宏知（一般ユーザー）" },
-    { service: "billing", accountId: "owner", rootFolderId: null, displayLabel: OWNER_DISPLAY_NAME }
+    { service: "billing", accountId: "owner", rootFolderId: null, displayLabel: OWNER_DISPLAY_NAME },
+    { service: "workout", accountId: "owner", rootFolderId: null, displayLabel: TANAKA_NAME }
   ];
   for (const link of defaults) {
     const existing = await env.DB.prepare(`SELECT id FROM security_service_links
@@ -2500,7 +2515,7 @@ function endActiveSessionsStatement(env, reason, filter) {
 }
 
 function normalizeAuditEvent(input) {
-  const service = ["security", "cloud", "diary", "billing", "ai", "downloader", "downloader2", "inventory", "health", "payments", "household", "calendar", "portfolio"].includes(input?.service) ? input.service : "security";
+  const service = ["security", "cloud", "diary", "billing", "ai", "downloader", "downloader2", "inventory", "health", "payments", "household", "calendar", "portfolio", "workout"].includes(input?.service) ? input.service : "security";
   const outcome = ["success", "failure", "blocked", "cancelled", "info"].includes(input?.outcome) ? input.outcome : "info";
   const authMethod = ["password", "passkey", "system", "windows-device"].includes(input?.authMethod) ? input.authMethod : null;
   return {

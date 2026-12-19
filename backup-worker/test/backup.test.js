@@ -5,6 +5,7 @@ import { SERVICES } from '../src/registry.js';
 import { capture, backupService, compress, decode, digest } from '../src/backup.js';
 import { runState, reportRun } from '../src/monitor.js';
 import { getBackupSnapshot } from '../src/browser.js';
+import { scheduledBackupServices } from '../src/dispatch.js';
 import { database, d1, Bucket, recorder } from './fixtures.mjs';
 
 test('every allowlist executes against its reviewed migration baseline and round-trips into an isolated schema', async () => {
@@ -135,7 +136,7 @@ test('storage listings are cached while failures and recoveries remain fresh', a
   const cache = { async match() { return stored?.clone(); }, async put(_key, value) { stored = value; } };
   try {
     const first = await getBackupSnapshot(env, {}, cache);
-    assert.equal(first.services.length, Object.keys(SERVICES).filter(id => !['health', 'ai', 'downloader'].includes(id)).length + 1);
+    assert.equal(first.services.length, scheduledBackupServices(env).length + 1);
     for (const id of ['health', 'ai', 'downloader', 'downloader2']) {
       assert.equal(first.services.some(service => service.id === id), false);
     }

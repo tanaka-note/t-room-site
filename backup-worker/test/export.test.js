@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { DATABASES, exportSpec, exportPrefix, saveExport, readExportManifest, readExportParts, pruneExports } from '../src/export-backup.js';
-import { dispatchBackup, dispatchServices } from '../src/dispatch.js';
+import { dispatchBackup, dispatchServices, scheduledBackupServices } from '../src/dispatch.js';
 import { SERVICES } from '../src/registry.js';
 import { withExportLease } from '../src/export-lease.js';
 import { executeExportWorkflow } from '../src/workflow-run.js';
@@ -53,11 +53,17 @@ test('SQL tokenizer preserves quote/comment delimiters, UTF8, NUL and rows acros
 test('every scheduled service plus Diary has a Workflow DB ID and correctly scoped bindings, retaining the original schedules',()=>{
   const backup=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url)));
   assert.deepEqual(Object.keys(DATABASES).sort(),[...Object.keys(SERVICES),'diary'].sort());
+  const workout=JSON.parse(readFileSync(new URL('../../workout-worker/wrangler.jsonc',import.meta.url)));
+  const workoutId=workout.d1_databases.find(d=>d.binding==='DB')?.database_id;
+  assert.match(workoutId,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.equal(backup.vars.WORKOUT_DATABASE_ID,workoutId);
   for (const [service, id] of Object.entries(DATABASES)) {
     const actual = backup.d1_databases.find(d => d.binding === exportSpec(service).binding)?.database_id;
-    assert.equal(actual, ['ai', 'downloader'].includes(service) ? undefined : id);
+    if (service==='workout') assert.equal(actual,workoutId);
+    else assert.equal(actual, ['ai', 'downloader'].includes(service) ? undefined : id);
   }
   assert.ok(!backup.r2_buckets.some(b=>b.bucket_name==='t-room-cloud-private'));
+  assert.deepEqual(backup.triggers.crons,['40 18 * * *']);
   const diary=JSON.parse(readFileSync(new URL('../../diary-worker/wrangler.jsonc',import.meta.url)));
   // Photo backup retirement left only the independent 03:25 JST D1 schedule.
   assert.deepEqual(diary.triggers.crons,['25 18 * * *']);
@@ -161,7 +167,7 @@ test('global R2 lease excludes overlapping jobs and a stale owner cannot release
 test('Cron dispatches every DB despite one queue failure; repeated dispatch never reports a failed instance as queued',async t=>{
   t.mock.method(console,'error',()=>{});const calls=[];
   await assert.rejects(dispatchServices({D1_BACKUPS:{async create({params}){calls.push(params.service);if(params.service==='cloud')throw new Error('hidden');},get(){return{async status(){return{status:'errored'};}};}}},now),/BackupDispatchFailed/);
-  assert.deepEqual(calls.sort(),Object.keys(SERVICES).filter(id=>!['health','ai','downloader'].includes(id)).sort());
+  assert.deepEqual(calls.sort(),scheduledBackupServices().sort());
   const env={D1_BACKUPS:{async create(){throw new Error('duplicate');},get(){return{async status(){return{status:'complete'};}};}}};
   assert.equal((await dispatchBackup(env,'diary',now)).scheduled,true);
   const audit=recorder();assert.deepEqual(await runScheduledDiaryBackup({...env,...audit},now),{complete:true,scheduled:true});assert.equal(audit.events.length,0,'dispatch is never recorded as backup success');

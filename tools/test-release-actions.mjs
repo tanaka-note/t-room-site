@@ -33,6 +33,8 @@ test('production selects changed services only, never PR/branch/docs/tooling or 
     assert.deepEqual(productionPlan(['site'], {...context,...override}), []);
   }
   assert.deepEqual(productionPlan(['site','cloud'], {...context,event:'workflow_dispatch',requested:'diary'}), ['diary']);
+  assert.deepEqual(productionPlan(['site','security','diary','billing','inventory'], {...context,workoutLaunch:true}), ['inventory']);
+  assert.deepEqual(productionPlan(['site','security'], context), ['site','security']);
   assert.deepEqual(productionPlan(['site'], {...context,event:'workflow_dispatch'}), []);
   assert.throws(() => productionPlan([], {...context,event:'workflow_dispatch',requested:'../../evil'}));
   for (const target of ['downloader', 'downloader2', 'ai', 'health']) {

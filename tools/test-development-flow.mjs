@@ -76,10 +76,11 @@ test('Cloud edits do not select Android, Downloader or unrelated services', () =
   assert.deepEqual(affected(['cloud-worker/tests/manual-thumbnail-api.mjs']), ['cloud']);
 });
 test('shared authentication, PRF and SW changes include consumers', () => {
-  assert.deepEqual(affected(['assets/session-secret.mjs']), ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio', 'auth']);
+  assert.deepEqual(affected(['assets/session-secret.mjs']), ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio', 'workout', 'auth']);
   const auth = affected(['assets/session-policy.mjs']);
-  for (const t of ['cloud', 'diary', 'billing', 'auth']) assert.ok(auth.includes(t), t);
+  for (const t of ['cloud', 'diary', 'billing', 'workout', 'auth']) assert.ok(auth.includes(t), t);
   assert.ok(affected(['security-worker/src/index.js']).includes('auth'));
+  assert.ok(affected(['security-worker/src/index.js']).includes('workout'));
   assert.ok(affected(['cloud-worker/public/crypto-vault.js']).includes('security'));
   assert.deepEqual(affected(['diary-worker/public/service-worker.js']), ['diary']);
   assert.deepEqual(affected(['diary-worker/public/manifest.webmanifest']), ['diary']);
@@ -215,7 +216,10 @@ test('CI automatically checks development pushes and never supersedes main push 
   assert.match(workflow, /pull_request:\r?\n\s+push:\r?\n\s+branches: \[main, 'codex\/\*\*'\]/);
   assert.match(workflow, /group: verify-\$\{\{ github\.ref == 'refs\/heads\/main' && github\.run_id \|\|/);
   assert.match(workflow, /cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/);
-  assert.match(workflow, /ciPlan\(\{event:process\.env\.VERIFY_EVENT,ref:process\.env\.VERIFY_REF,base:process\.env\.BASE_SHA,head:process\.env\.HEAD_SHA\}\)/);
+  assert.match(workflow, /const context=\{event:process\.env\.VERIFY_EVENT,ref:process\.env\.VERIFY_REF,base:process\.env\.BASE_SHA,head:process\.env\.HEAD_SHA\}/);
+  assert.match(workflow, /ciPlan\(context\)/);
+  assert.match(workflow, /const workoutLaunch=workoutLaunchRequiresOrderedRelease\(context\)/);
+  assert.match(workflow, /productionPlan\(selected,\{[^\n]+workoutLaunch\}\)/);
 });
 test('profiles only reference existing scripts/tests and no production mutations', () => {
   for (const target of targets) for (const c of commands(target)) {

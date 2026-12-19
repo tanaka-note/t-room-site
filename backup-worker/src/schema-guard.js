@@ -2,6 +2,7 @@
 import { digest } from './integrity.js';
 import { BILLING_ENCRYPTED_MIGRATION, SECURITY_BILLING_MIGRATION } from './billing-encrypted.js';
 const EXPECTED = {
+  "workout": "0cd52ddd54a96066e9fd97d26fc02507937eba337b7bde7bea8eb1be5f934900",
   "portfolio": "0f996aabee4cfcdec8a1ee2f5d5429b170727d19eba88351ec82577bdedc939a",
   "household": "2f7780c5512b5b1fbd610fc9860e4417832050d941773542871189032bfca10f",
   "cloud": "c52cc385ebd2c565f946207ddf36ec9d5a15659b96dacf84039c3023713e1b1d",
@@ -36,7 +37,7 @@ export async function assertSchema(service, rows) {
     const transfers = rows.filter(row => row.tbl_name === 'security_tcloud_admin_key_transfers');
     if (transfers.length) {
       const shape = transfers.map(r => [r.type, r.name, r.tbl_name, r.sql.replace(/\r\n?/g, '\n')]);
-      if (await digest(new TextEncoder().encode(JSON.stringify(shape))) !== 'db7c7e7d41bc04aebc955bac86f03b8ab93d85b206d62bb432a429f5dd3a2c97') {
+      if (!['db7c7e7d41bc04aebc955bac86f03b8ab93d85b206d62bb432a429f5dd3a2c97', 'a2bdb4d06c3986c9743562a0197b21d7c24a8ea5d66f5313e5665fe06e9e7a3c'].includes(await digest(new TextEncoder().encode(JSON.stringify(shape))))) {
         throw new Error('SchemaReviewRequired');
       }
       rows = rows.filter(row => row.tbl_name !== 'security_tcloud_admin_key_transfers');
@@ -76,7 +77,9 @@ export async function assertSchema(service, rows) {
     rows = rows.filter(row=>!extension(row.name));
   }
   const schema=rows.filter(r=>r.tbl_name!=='d1_migrations').map(r=>[r.type,r.name,r.tbl_name,r.sql.replace(/\r\n?/g,'\n')]);
-  if(!reviewedSchemaMatches(service, EXPECTED[service], await digest(new TextEncoder().encode(JSON.stringify(schema))))) throw new Error('SchemaReviewRequired');
+  const fingerprint = await digest(new TextEncoder().encode(JSON.stringify(schema)));
+  if (service === 'security' && fingerprint === '001b189dc566cc705fc6485ff24e46fdc46830a83848c29f2414350bf7cb6afb') return; // 0035 Workout link schema.
+  if(!reviewedSchemaMatches(service, EXPECTED[service], fingerprint)) throw new Error('SchemaReviewRequired');
 }
 // These fragments are pinned to the candidate SQL, including all old-writer
 // fences. Removing an expected trigger or adding an unknown table still fails.

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script data-tlain-browser-guard>(function lineBrowserPolicy(scope) {
+  function isLine(userAgent) {
+    return /(?:^|[\s;(])Line\/\d+(?:\.|\b)/i.test(String(userAgent || ""));
+  }
+  function isApp() {
+    return Boolean(scope?.navigator?.standalone === true || ["standalone", "fullscreen", "minimal-ui"]
+      .some((mode) => scope?.matchMedia?.(`(display-mode: ${mode})`).matches));
+  }
+  function safeUrl(value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "https:" || url.hostname !== "tanaka-note.com" || url.port || url.username || url.password) return null;
+      return url;
+    } catch { return null; }
+  }
+  function externalUrl(value) {
+    const url = safeUrl(value);
+    if (!url) return null;
+    url.searchParams.delete("openInAppBrowser");
+    url.searchParams.set("openExternalBrowser", "1");
+    return url.href;
+  }
+  function appUrl(value, userAgent) {
+    const url = safeUrl(value);
+    if (!url || !/Android/i.test(userAgent || "")) return null;
+    const packageName = url.pathname.startsWith("/diary/") ? "jp.tanaka.troom.diary.twa"
+      : url.pathname.startsWith("/cloud/") ? "jp.tanaka.tcloud.twa" : null;
+    if (!packageName) return null;
+    url.searchParams.delete("openExternalBrowser");
+    url.searchParams.delete("openInAppBrowser");
+    // HTTPS data + a fixed existing package, not a new application URL scheme.
+    // Android parses the last #Intent block; URL fragments stay in the data URI.
+    return `intent://${url.host}${url.pathname}${url.search}${url.hash}#Intent;scheme=https;package=${packageName};S.browser_fallback_url=${encodeURIComponent(externalUrl(value))};end`;
+  }
+  const css = `:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif;background:#f5f6f4;color:#293831}*{box-sizing:border-box}body{margin:0;padding:24px 20px;min-height:100svh;display:grid;place-items:center}main{width:min(100%,460px);padding:32px 24px;border:1px solid #dce3dd;border-radius:18px;background:#fff}p{line-height:1.8}h1{font-size:1.25rem;line-height:1.6;margin:24px 0 16px}.brand{font-size:1.4rem;font-weight:700;letter-spacing:.06em}.actions{display:grid;gap:12px;margin:28px 0}a{display:block;padding:15px 18px;min-height:52px;border-radius:10px;text-align:center;font-weight:600;text-decoration:none;border:1px solid #587061;color:inherit;overflow-wrap:anywhere}a.primary{background:#506b59;color:#fff}a:focus-visible{outline:3px solid #8ca895;outline-offset:3px}.help{font-size:.9rem;color:#536158}.help strong{display:block}#app-note{font-size:.85rem}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{background:#161c19;color:#e4eae5}main{background:#202923;border-color:#3b4b40}.help{color:#becbbf}a.primary{background:#536f5c}}@media(max-width:360px){main{padding:24px 18px}body{padding:16px}}`;
+  function escape(value) {
+    return String(value).replace(/[&\u003c>"']/g, (char) => ({ "&": "&amp;", "\u003c": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  }
+  function contents(value, userAgent) {
+    const external = externalUrl(value), app = appUrl(value, userAgent);
+    return `\u003chead>\u003cmeta charset="utf-8">\u003cmeta name="viewport" content="width=device-width,initial-scale=1">\u003cmeta name="robots" content="noindex,nofollow">\u003ctitle>T-lain | ブラウザのご案内\u003c/title>\u003cstyle>${css}\u003c/style>\u003c/head>\u003cbody>\u003cmain aria-labelledby="browser-title">\u003cdiv class="brand">T-lain\u003c/div>\u003ch1 id="browser-title">このブラウザでは\u003cbr>T-lainを利用できません。\u003c/h1>\u003cp>安全なログイン・パスキー認証のため、T-lainアプリまたは通常のブラウザで開いてください。\u003c/p>\u003cdiv class="actions">${app ? `\u003ca id="open-app" class="primary" href="${escape(app)}" rel="noreferrer">T-lainアプリで開く\u003c/a>` : ""}${external ? `\u003ca id="open-browser" class="${app ? "" : "primary"}" href="${escape(external)}" rel="noreferrer">既定のブラウザで開く\u003c/a>` : ""}\u003c/div>${app ? '\u003cp id="app-note">このページに対応する日記／T-Cloudアプリを開きます。開かない場合は、既定のブラウザをご利用ください。\u003c/p>' : ""}\u003cp class="help">\u003cstrong>うまく開かない場合\u003c/strong>LINEのメニュー「…」から「デフォルトのブラウザで開く」を選択してください。\u003cbr>ホーム画面に追加したアプリは、ホーム画面からも開けます。\u003c/p>\u003c/main>\u003c/body>`;
+  }
+  function enforce() {
+    if (!scope || isApp() || !isLine(scope.navigator.userAgent)) return false;
+    scope.stop();
+    scope.document.documentElement.lang = "ja";
+    scope.document.documentElement.innerHTML = contents(scope.location.href, scope.navigator.userAgent);
+    // Restoring this document must keep the gate, never resume the old UI.
+    scope.addEventListener("pageshow", () => {
+      if (!scope.document.getElementById("browser-title")) enforce();
+    }, { once: true });
+    return true;
+  }
+  return { isLine, isApp, externalUrl, appUrl, contents, css, enforce };
+})(window).enforce();</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#ffffff">
+<title>ワークアウト</title>
+<link rel="manifest" href="./manifest.webmanifest?v=workout-398bd91e1f23">
+<link rel="icon" href="./icons/favicon.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="./workout.css?v=workout-398bd91e1f23">
+<link rel="stylesheet" href="./date-wheel.css?v=workout-398bd91e1f23">
+<link rel="stylesheet" href="./troom-date-picker.css?v=workout-398bd91e1f23">
+<link rel="stylesheet" href="./tlain-login.css?v=workout-398bd91e1f23">
+<script src="./pwa-install.js?v=workout-398bd91e1f23" defer></script>
+<script src="./dialog-navigation.js?v=workout-398bd91e1f23" defer></script>
+<script src="./troom-date-picker.js?v=workout-398bd91e1f23" defer></script>
+<script src="./passkey-client.js?v=workout-398bd91e1f23" defer></script>
+<script src="./crypto-vault.js?v=workout-398bd91e1f23" defer></script>
+<script src="./tlain-login.js?v=workout-398bd91e1f23" defer></script>
+<script src="./date-wheel.js?v=workout-398bd91e1f23" defer></script>
+<script src="./workout.js?v=workout-398bd91e1f23" type="module"></script>
+  <meta name="troom-app-build" content="workout-398bd91e1f23">
+  <meta name="troom-auto-update" content="enabled">
+  <meta name="troom-service-worker" content="./sw.js?v=workout-398bd91e1f23">
+</head>
+<body>
+<main>
+  <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
+    <div class="tlain-login-card">
+      <h1 id="login-title">ワークアウト</h1>
+      <p class="tlain-login-guidance">パスキーを使ってログインしてください。</p>
+      <button id="login" class="passkey-login-button" type="button">パスキーでログイン</button>
+      <p id="login-status" class="tlain-login-status" role="status"></p>
+      <p id="login-error" class="tlain-login-error" role="alert"></p>
+      <a href="/security/">パスキーの登録・復旧</a>
+    </div>
+  </section>
+  <section id="app" hidden aria-label="ワークアウト">
+    <header class="app-header">
+      <div class="heading"><img src="./icons/favicon.png" alt="" width="32" height="32"><h1>ワークアウト</h1></div>
+      <div class="account"><span id="display-name"></span><button id="logout" type="button">ログアウト</button></div>
+    </header>
+    <nav id="tabs" aria-label="ワークアウトの画面">
+      <button type="button" data-view="home" aria-current="page">ホーム</button>
+      <button type="button" data-view="history">履歴</button>
+      <button type="button" data-view="stats">振り返り</button>
+      <button type="button" data-view="exercises">種目</button>
+    </nav>
+    <p id="app-status" role="status" hidden></p>
+    <div id="sync-row" hidden><button type="button" id="sync">再読み込み</button></div>
+    <section id="home" aria-labelledby="home-title">
+      <h2 id="home-title">トレーニング日数</h2>
+      <div class="totals">
+        <div class="total"><span>今月</span><strong id="month-count">—</strong></div>
+        <div class="total"><span>これまで</span><strong id="all-count">—</strong></div>
+      </div>
+      <button type="button" class="primary" id="record-today">今日の筋トレを記録</button>
+      <div id="home-calendar" class="calendar" aria-label="今月のトレーニング"></div>
+    </section>
+    <section id="history" hidden aria-labelledby="history-title">
+      <h2 id="history-title">履歴</h2>
+      <div class="fields">
+        <label>種目<select id="history-exercise"></select></label>
+        <label>部位<select id="history-part"></select></label>
+      </div>
+      <div id="history-list" class="list"></div><button id="more-history" type="button" hidden>さらに表示</button>
+    </section>
+    <section id="stats" hidden aria-labelledby="stats-title">
+      <h2 id="stats-title">振り返り</h2>
+      <div class="fields">
+        <label>期間<select id="period"><option value="month">月</option><option value="year">年</option><option value="all">全期間</option></select></label>
+        <label id="month-field">対象月<span class="date-input-shell"><input id="stat-month" readonly inputmode="none" data-date-wheel-mode="month" aria-haspopup="dialog"><button class="date-picker-button" type="button" data-date-picker-target="stat-month" data-date-picker-mode="month" aria-label="対象月をカレンダーから選ぶ">▦</button></span></label>
+        <label id="year-field" hidden>対象年<select id="stat-year"></select></label>
+      </div>
+      <div id="stats-totals" class="totals"></div>
+      <div id="stat-intervals" class="counts"></div>
+      <div class="fields"><label>グラフの種目<select id="graph-exercise"></select></label></div>
+      <div id="graphs" hidden></div>
+      <div id="stat-breakdown" class="fields"></div>
+    </section>
+    <section id="exercises" hidden aria-labelledby="exercises-title">
+      <div class="heading"><h2 id="exercises-title">種目</h2><button id="add-exercise" class="primary" type="button">種目を登録</button></div>
+      <div id="exercise-list" class="list"></div>
+    </section>
+    <footer><button data-pwa-install type="button" hidden>ホームへ追加</button><p data-pwa-install-status role="status" hidden></p></footer>
+  </section>
+</main>
+
+<dialog id="day-dialog" aria-labelledby="day-title"><div class="dialog-content">
+  <div class="heading"><h2 id="day-title">筋トレの記録</h2><button type="button" data-close="day-dialog">閉じる</button></div>
+  <div class="fields">
+    <label>実施日<span class="date-input-shell"><input id="day-date" readonly inputmode="none" data-date-wheel-mode="date" aria-haspopup="dialog"><button class="date-picker-button" type="button" data-date-picker-target="day-date" data-date-picker-mode="date" aria-label="実施日をカレンダーから選ぶ">▦</button></span></label>
+    <label>部位で絞る<select id="day-part"></select></label>
+    <label>種目<select id="day-exercise"></select></label>
+  </div>
+  <div class="heading"><button id="add-line" type="button">選んだ種目を追加</button><button id="add-inline-exercise" type="button">種目を登録</button></div>
+  <div id="day-lines"></div>
+  <div id="day-conflict" hidden><p role="status">別の端末で更新されました。現在の入力を確認してから保存し直してください。</p><div id="day-saved-lines"></div><button id="accept-current" type="button">現在の入力を使う</button><button id="accept-saved" type="button">保存済みの内容を使う</button></div>
+  <p id="day-error" role="alert"></p>
+  <button id="save-day" class="primary" type="button">保存する</button>
+</div></dialog>
+<dialog id="exercise-dialog" aria-labelledby="exercise-title"><form id="exercise-form" class="dialog-content">
+  <div class="heading"><h2 id="exercise-title">種目を登録</h2><button type="button" data-close="exercise-dialog">閉じる</button></div>
+  <label>種目名<input id="exercise-name" required maxlength="80" autocomplete="off"></label>
+  <fieldset><legend>部位</legend><div id="exercise-parts" class="chips"></div></fieldset>
+  <label class="check"><input id="exercise-archived" type="checkbox"> 新しい記録の候補から外す</label>
+  <p id="exercise-error" role="alert"></p>
+  <button class="primary" type="submit">保存する</button>
+</form></dialog>
+<dialog id="number-dialog" class="bottom-wheel" aria-labelledby="number-title"><div class="dialog-content">
+  <div class="heading"><h2 id="number-title">数値を選ぶ</h2><button type="button" data-close="number-dialog">キャンセル</button></div>
+  <div class="number-frame"><div id="number-columns"></div><span class="number-highlight" aria-hidden="true"></span></div>
+  <div class="heading"><button id="no-weight" type="button" hidden>重量なし</button><button id="number-done" class="primary" type="button">決定</button></div>
+</div></dialog>
+<dialog id="date-wheel-dialog" class="date-wheel-dialog" aria-labelledby="date-wheel-title">
+    <section class="date-wheel-sheet">
+      <header class="date-wheel-head">
+        <button id="date-wheel-cancel" class="text-button" type="button">キャンセル</button>
+        <div>
+          <p id="date-wheel-title">日付を選択</p>
+          <strong id="date-wheel-value"></strong>
+        </div>
+        <button id="date-wheel-done" class="text-button" type="button">完了</button>
+      </header>
+      <div class="date-wheel-window">
+        <div class="date-wheel-highlight" aria-hidden="true"></div>
+        <div class="date-wheel-group">
+          <span>年</span>
+          <div id="date-wheel-year" class="date-wheel-column" role="listbox" aria-label="年"></div>
+        </div>
+        <div class="date-wheel-group">
+          <span>月</span>
+          <div id="date-wheel-month" class="date-wheel-column" role="listbox" aria-label="月"></div>
+        </div>
+        <div class="date-wheel-group">
+          <span>日</span>
+          <div id="date-wheel-day" class="date-wheel-column" role="listbox" aria-label="日"></div>
+        </div>
+      </div>
+    </section>
+  </dialog>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title"><div class="dialog-content">
+  <h2 id="confirm-title">確認</h2><p id="confirm-message"></p>
+  <div class="heading"><button type="button" data-close="confirm-dialog">キャンセル</button><button id="confirm-action" type="button">破棄する</button></div>
+</div></dialog>
+  <script src="/assets/pwa-auto-update.js?v=workout-398bd91e1f23" defer></script>
+</body>
+</html>
