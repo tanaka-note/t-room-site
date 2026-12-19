@@ -61,24 +61,24 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff">
 <title>ワークアウト</title>
-<link rel="manifest" href="./manifest.webmanifest?v=workout-713c4e96e4e9">
+<link rel="manifest" href="./manifest.webmanifest?v=workout-189a1245e11b">
 <link rel="icon" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./workout.css?v=workout-713c4e96e4e9">
-<link rel="stylesheet" href="./date-wheel.css?v=workout-713c4e96e4e9">
-<link rel="stylesheet" href="./troom-date-picker.css?v=workout-713c4e96e4e9">
-<link rel="stylesheet" href="./tlain-login.css?v=workout-713c4e96e4e9">
-<script src="./pwa-install.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./dialog-navigation.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./troom-date-picker.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./passkey-client.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./crypto-vault.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./tlain-login.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./date-wheel.js?v=workout-713c4e96e4e9" defer></script>
-<script src="./workout.js?v=workout-713c4e96e4e9" type="module"></script>
-  <meta name="troom-app-build" content="workout-713c4e96e4e9">
+<link rel="stylesheet" href="./workout.css?v=workout-189a1245e11b">
+<link rel="stylesheet" href="./date-wheel.css?v=workout-189a1245e11b">
+<link rel="stylesheet" href="./troom-date-picker.css?v=workout-189a1245e11b">
+<link rel="stylesheet" href="./tlain-login.css?v=workout-189a1245e11b">
+<script src="./pwa-install.js?v=workout-189a1245e11b" defer></script>
+<script src="./dialog-navigation.js?v=workout-189a1245e11b" defer></script>
+<script src="./troom-date-picker.js?v=workout-189a1245e11b" defer></script>
+<script src="./passkey-client.js?v=workout-189a1245e11b" defer></script>
+<script src="./crypto-vault.js?v=workout-189a1245e11b" defer></script>
+<script src="./tlain-login.js?v=workout-189a1245e11b" defer></script>
+<script src="./date-wheel.js?v=workout-189a1245e11b" defer></script>
+<script src="./workout.js?v=workout-189a1245e11b" type="module"></script>
+  <meta name="troom-app-build" content="workout-189a1245e11b">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=workout-713c4e96e4e9">
+  <meta name="troom-service-worker" content="./sw.js?v=workout-189a1245e11b">
 </head>
 <body>
 <main>
@@ -101,7 +101,7 @@
       <button type="button" data-view="home" aria-current="page">ホーム</button>
       <button type="button" data-view="history">履歴</button>
       <button type="button" data-view="stats">振り返り</button>
-      <button type="button" data-view="exercises">種目</button>
+      <button type="button" data-view="settings">設定</button>
     </nav>
     <p id="app-status" role="status" hidden></p>
     <div id="sync-row" hidden><button type="button" id="sync">再読み込み</button></div>
@@ -111,8 +111,21 @@
         <div class="total"><span>今月</span><strong id="month-count">—</strong></div>
         <div class="total"><span>これまで</span><strong id="all-count">—</strong></div>
       </div>
-      <button type="button" class="primary" id="record-today">今日の筋トレを記録</button>
-      <div id="home-calendar" class="calendar" aria-label="今月のトレーニング"></div>
+      <button type="button" class="primary" id="record-today" aria-haspopup="dialog" disabled>今日の筋トレを記録</button>
+      <section class="home-calendar-block" aria-labelledby="home-calendar-title">
+        <div class="heading">
+          <h3 id="home-calendar-title">今月のトレーニング</h3>
+          <span class="minor calendar-key">記録あり</span>
+        </div>
+        <div id="home-calendar" class="calendar"></div>
+      </section>
+      <section id="home-day" aria-labelledby="home-day-title" hidden>
+        <div class="heading">
+          <div><h3 id="home-day-title"></h3><p id="home-day-summary" class="minor"></p></div>
+          <button type="button" id="edit-home-day" aria-haspopup="dialog" disabled>この日を編集</button>
+        </div>
+        <div id="home-day-records" aria-live="polite"></div>
+      </section>
     </section>
     <section id="history" hidden aria-labelledby="history-title">
       <h2 id="history-title">履歴</h2>
@@ -120,7 +133,7 @@
         <label>種目<select id="history-exercise"></select></label>
         <label>部位<select id="history-part"></select></label>
       </div>
-      <div id="history-list" class="list"></div><button id="more-history" type="button" hidden>さらに表示</button>
+      <div id="history-list"></div><button id="more-history" type="button" hidden>さらに表示</button>
     </section>
     <section id="stats" hidden aria-labelledby="stats-title">
       <h2 id="stats-title">振り返り</h2>
@@ -135,11 +148,18 @@
       <div id="graphs" hidden></div>
       <div id="stat-breakdown" class="fields"></div>
     </section>
-    <section id="exercises" hidden aria-labelledby="exercises-title">
-      <div class="heading"><h2 id="exercises-title">種目</h2><button id="add-exercise" class="primary" type="button">種目を登録</button></div>
-      <div id="exercise-list" class="list"></div>
+    <section id="settings" hidden aria-labelledby="settings-title">
+      <h2 id="settings-title">設定</h2>
+      <section class="workout-setting" aria-labelledby="exercises-title">
+        <div class="heading"><h3 id="exercises-title">種目管理</h3><button id="add-exercise" class="primary" type="button" aria-haspopup="dialog" disabled>種目を登録</button></div>
+        <div id="exercise-list" class="list"></div>
+      </section>
+      <section class="workout-setting" aria-labelledby="install-title">
+        <h3 id="install-title">アプリ</h3>
+        <button data-pwa-install type="button" hidden>ホームへ追加</button>
+        <p data-pwa-install-status role="status" hidden></p>
+      </section>
     </section>
-    <footer><button data-pwa-install type="button" hidden>ホームへ追加</button><p data-pwa-install-status role="status" hidden></p></footer>
   </section>
 </main>
 
@@ -200,6 +220,6 @@
   <h2 id="confirm-title">確認</h2><p id="confirm-message"></p>
   <div class="heading"><button type="button" data-close="confirm-dialog">キャンセル</button><button id="confirm-action" type="button">破棄する</button></div>
 </div></dialog>
-  <script src="/assets/pwa-auto-update.js?v=workout-713c4e96e4e9" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=workout-189a1245e11b" defer></script>
 </body>
 </html>

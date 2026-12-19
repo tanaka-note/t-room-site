@@ -57,6 +57,10 @@ try {
   }
   const picker = page.locator('#number-dialog');
   const wheelColumn = picker.locator('.number-wheel');
+  const homeRecords = page.locator('#home-day-records');
+  const editHomeDay = page.locator('#edit-home-day');
+  const calendarToday = page.locator('#home-calendar .today');
+  const install = page.locator('[data-pwa-install]');
   const dumbbell = 'ダンベルプレス（肩・胸）';
   async function applyOnBackdrop() {
     await page.touchscreen.tap(5, 5);
@@ -73,7 +77,23 @@ try {
   await page.locator('#login').click();
   await page.waitForFunction(() => document.querySelector('#all-count').textContent === '0日', null, { timeout: 15000 });
   assert.equal(await page.locator('#display-name').textContent(), '田中宏知');
-  await page.getByRole('button', { name: '種目', exact: true }).click();
+  await calendarToday.click();
+  assert.equal(await calendarToday.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#day-dialog').isVisible(), false);
+  assert.match(await homeRecords.textContent(), /この日の記録はありません/);
+  assert.equal(await editHomeDay.textContent(), 'この日を記録');
+  assert.equal(await install.count(), 1);
+  assert.equal(await install.isVisible(), false);
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  assert.equal(await page.locator('#settings [data-pwa-install]').isVisible(), true);
+  await page.evaluate(() => {
+    const event = new Event('beforeinstallprompt', { cancelable: true });
+    event.prompt = async () => {};
+    event.userChoice = Promise.resolve({ outcome: 'dismissed' });
+    window.dispatchEvent(event);
+  });
+  await install.click();
+  await page.getByText('追加をキャンセルしました。もう一度追加する場合は、ページを再読み込みしてからお試しください。').waitFor();
   await page.locator('#add-exercise').click();
   assert.deepEqual(errors, []);
   const partLabels = ['背中', '肩', '胸', '脚', '腹', 'その他'];
@@ -157,7 +177,33 @@ try {
   await page.locator('#save-day').click();
   await page.locator('#day-dialog').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#all-count').textContent(), '1日');
+  await calendarToday.click();
+  await homeRecords.getByText('12 kg × 12回 × 2セット', { exact: true }).waitFor();
+  assert.match(await homeRecords.textContent(), /11 kg × 10回 × 1セット/);
+  assert.equal(await page.locator('#home-day-summary').textContent(), '1種目・3セット');
+  assert.equal(await page.locator('#day-dialog').isVisible(), false);
+  const pastDay = page.locator('#home-calendar button:not(.today)').last();
+  if (await pastDay.count()) {
+    await pastDay.click();
+    assert.equal(await pastDay.getAttribute('aria-pressed'), 'true');
+    assert.match(await homeRecords.textContent(), /この日の記録はありません/);
+    await calendarToday.click();
+    await homeRecords.getByText('11 kg × 10回 × 1セット', { exact: true }).waitFor();
+  }
+
+  await page.getByRole('button', { name: '履歴', exact: true }).click();
+  const historyList = page.locator('#history-list');
+  const historyLine = '12 kg × 12回 × 2セット ／ 11 kg × 10回 × 1セット';
+  await historyList.getByText(historyLine, { exact: true }).waitFor();
+  assert.equal(await historyList.locator('time').getAttribute('datetime'), await calendarToday.getAttribute('data-date'));
+  assert.equal(await historyList.getByRole('button').count(), 0);
+  assert.equal(await install.isVisible(), false);
+  await page.locator('#history-part').selectOption('back');
+  await historyList.getByText('該当する記録がありません。').waitFor();
+  await page.locator('#history-part').selectOption('chest');
+  await historyList.getByText(historyLine, { exact: true }).waitFor();
   await page.getByRole('button', { name: '振り返り', exact: true }).click();
+  assert.equal(await install.isVisible(), false);
   const month = await page.locator('#stat-month').inputValue();
   await page.locator('#stat-month').click();
   await page.locator('#date-wheel-dialog').waitFor({ state: 'visible' });
@@ -173,8 +219,9 @@ try {
   assert.match(await page.locator('#graphs').textContent(), /12 kg/);
   assert.match(await page.locator('#graphs').textContent(), /34回/);
   await page.getByRole('button', { name: 'ホーム', exact: true }).click();
-  await page.locator('#record-today').click();
+  await editHomeDay.click();
   await page.locator('#day-dialog').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#day-date').inputValue(), await calendarToday.getAttribute('data-date'));
   assert.equal(await page.locator('#day-lines .item').count(), 1);
   assert.equal(await page.locator('#day-lines .exercise-record').count(), 2);
   await page.getByRole('button', { name: '記録を追加', exact: true }).click();
@@ -194,7 +241,8 @@ try {
   await page.locator('[data-close=day-dialog]').click();
   await page.locator('#confirm-action').click();
   await page.locator('#day-dialog').waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: '種目', exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'edit-home-day');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
   await page.locator('#add-exercise').click();
   await page.locator('#exercise-name').fill('保存しない種目');
   await page.locator('[data-close=exercise-dialog]').click();
@@ -211,7 +259,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#all-count').textContent === '1日');
   assert.ok(received.some(value => value.includes('/records?since=2')));
   assert.ok(!received.some(value => value.includes('/passkey/keys')));
-  await page.getByRole('button', { name: '種目', exact: true }).click();
+  await page.getByRole('button', { name: '設定', exact: true }).click();
   for (const [name, part] of [['Zショルダープレス', '肩'], ['ワンハンドロー', '背中'], ['Aサイドレイズ', '肩']]) {
     await page.locator('#add-exercise').click();
     await page.locator('#exercise-name').fill(name);
@@ -270,7 +318,7 @@ try {
   await page.locator('#login').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#app').isVisible(), false);
   assert.deepEqual(errors, []);
-  console.log('Workout browser: 390px login/record/history summaries/scroll wheel/PWA guard/cache/revocation passed.');
+  console.log('Workout browser: 390px home read/edit, history, settings/PWA, scroll wheel, summaries, cache and revocation passed.');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
