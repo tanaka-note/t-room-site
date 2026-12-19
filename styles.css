@@ -377,7 +377,7 @@ h1 {
   color: #665191;
 }
 
-.topic-card:nth-child(9) .topic-icon {
+.topic-card[href="./billing/"] .topic-icon {
   background: #f8ece3;
   color: #985a24;
 }

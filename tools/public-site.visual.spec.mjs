@@ -197,6 +197,15 @@ for (const entry of pages) {
     });
     if (entry.name === "home") {
       await expect(page.locator("#posts, #about")).toHaveCount(0);
+      const roomCards = page.locator("#topics .topic-card");
+      const workout = roomCards.nth(8);
+      await expect(workout).toHaveAttribute("href", "./workout/");
+      await expect(workout.locator(".topic-icon")).toHaveText("09");
+      await expect(workout.getByRole("heading")).toHaveText("ワークアウト");
+      const billing = roomCards.nth(9);
+      await expect(billing).toHaveAttribute("href", "./billing/");
+      await expect(billing.locator(".topic-icon")).toHaveText("10");
+      await expect(billing.getByRole("heading")).toHaveText("請求書管理システム");
       await expect(page.locator(".site-nav").getByRole("link", { name: "記事", exact: true })).toHaveAttribute("href", "./articles.html");
       const hero = await page.locator(".hero-image").evaluate(async image => {
         await image.decode();
