@@ -1,66 +1,33 @@
 // Explicit durable-data allowlist. Schema drift fails closed until reviewed.
 export const SERVICES = {
-  workout: {
-    "binding": "WORKOUT_DB",
+  "workout": {
     "label": "ワークアウト",
+    "binding": "WORKOUT_DB",
     "database": "workout-db",
     "migration": "0001_workout.sql",
     "tables": [
       {
         "name": "workout_accounts",
-        "columns": [
-          "id",
-          "display_name",
-          "role",
-          "is_active",
-          "session_version"
-        ],
-        "sourceColumns": "id,display_name,role,is_active,session_version",
-        "order": "id"
+        "columns": ["id", "display_name", "role", "is_active", "session_version"],
+        "sourceColumns": "id,display_name,role,is_active,session_version"
       },
       {
         "name": "workout_state",
-        "columns": [
-          "account_id",
-          "key_id",
-          "recovery_wrapped_key",
-          "recovery_fingerprint",
-          "revision"
-        ],
-        "sourceColumns": "account_id,key_id,recovery_wrapped_key,recovery_fingerprint,revision",
-        "order": "account_id"
+        "columns": ["account_id", "key_id", "recovery_wrapped_key", "recovery_fingerprint", "revision"],
+        "sourceColumns": "account_id,key_id,recovery_wrapped_key,recovery_fingerprint,revision"
       },
       {
         "name": "workout_records",
-        "columns": [
-          "account_id",
-          "kind",
-          "id",
-          "revision",
-          "iv",
-          "ciphertext"
-        ],
-        "sourceColumns": "account_id,kind,id,revision,iv,ciphertext",
-        "order": "account_id,kind,id"
+        "columns": ["account_id", "kind", "id", "revision", "iv", "ciphertext"],
+        "sourceColumns": "account_id,kind,id,revision,iv,ciphertext"
       },
       {
         "name": "workout_operations",
-        "columns": [
-          "account_id",
-          "id",
-          "fingerprint",
-          "revision"
-        ],
-        "sourceColumns": "account_id,id,fingerprint,revision",
-        "order": "account_id,id"
+        "columns": ["account_id", "id", "fingerprint", "revision"],
+        "sourceColumns": "account_id,id,fingerprint,revision"
       }
     ],
-    "knownTables": [
-      "workout_accounts",
-      "workout_state",
-      "workout_records",
-      "workout_operations"
-    ]
+    "knownTables": ["workout_accounts", "workout_state", "workout_records", "workout_operations"]
   },
   "portfolio": {
     "label": "資産運用報告",

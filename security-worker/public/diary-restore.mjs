@@ -2709,67 +2709,34 @@ async function verifyEncryptedDiaryRow(table3, row, directory) {
 
 // backup-worker/src/registry.js
 var SERVICES = {
-  workout: {
-    "binding": "WORKOUT_DB",
+  "workout": {
     "label": "\u30EF\u30FC\u30AF\u30A2\u30A6\u30C8",
+    "binding": "WORKOUT_DB",
     "database": "workout-db",
     "migration": "0001_workout.sql",
     "tables": [
       {
         "name": "workout_accounts",
-        "columns": [
-          "id",
-          "display_name",
-          "role",
-          "is_active",
-          "session_version"
-        ],
-        "sourceColumns": "id,display_name,role,is_active,session_version",
-        "order": "id"
+        "columns": ["id", "display_name", "role", "is_active", "session_version"],
+        "sourceColumns": "id,display_name,role,is_active,session_version"
       },
       {
         "name": "workout_state",
-        "columns": [
-          "account_id",
-          "key_id",
-          "recovery_wrapped_key",
-          "recovery_fingerprint",
-          "revision"
-        ],
-        "sourceColumns": "account_id,key_id,recovery_wrapped_key,recovery_fingerprint,revision",
-        "order": "account_id"
+        "columns": ["account_id", "key_id", "recovery_wrapped_key", "recovery_fingerprint", "revision"],
+        "sourceColumns": "account_id,key_id,recovery_wrapped_key,recovery_fingerprint,revision"
       },
       {
         "name": "workout_records",
-        "columns": [
-          "account_id",
-          "kind",
-          "id",
-          "revision",
-          "iv",
-          "ciphertext"
-        ],
-        "sourceColumns": "account_id,kind,id,revision,iv,ciphertext",
-        "order": "account_id,kind,id"
+        "columns": ["account_id", "kind", "id", "revision", "iv", "ciphertext"],
+        "sourceColumns": "account_id,kind,id,revision,iv,ciphertext"
       },
       {
         "name": "workout_operations",
-        "columns": [
-          "account_id",
-          "id",
-          "fingerprint",
-          "revision"
-        ],
-        "sourceColumns": "account_id,id,fingerprint,revision",
-        "order": "account_id,id"
+        "columns": ["account_id", "id", "fingerprint", "revision"],
+        "sourceColumns": "account_id,id,fingerprint,revision"
       }
     ],
-    "knownTables": [
-      "workout_accounts",
-      "workout_state",
-      "workout_records",
-      "workout_operations"
-    ]
+    "knownTables": ["workout_accounts", "workout_state", "workout_records", "workout_operations"]
   },
   "portfolio": {
     "label": "\u8CC7\u7523\u904B\u7528\u5831\u544A",

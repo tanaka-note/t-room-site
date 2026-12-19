@@ -167,6 +167,7 @@ const allowed = {
   "diary-worker/tests/e2ee/real-passkey.browser.mjs": /additionalData:new TextEncoder\(\)\.encode\('T-ROOM Cloud Storage admin private key v1'\)/,
   "diary-worker/tests/e2ee/recovery.browser.mjs": /additionalData:new TextEncoder\(\)\.encode\('T-ROOM Cloud Storage admin private key v1'\)/,
   "cloud-worker/public/crypto-vault.js": /const \w+_CONTEXT = "T-ROOM Cloud Storage [^"]+";/,
+  "workout-worker/public/crypto-vault.js": /const \w+_CONTEXT = "T-ROOM Cloud Storage [^"]+";/,
   "cloud-worker/src/index.js": /const context = "T-ROOM Cloud Storage account key v1\|tanaka-note\.com\|";/,
   "android-tcloud/app/src/main/java/jp/tanaka/tcloud/crypto/TCloudCrypto.kt": /private const val \w+_CONTEXT = "T-ROOM Cloud Storage [^"]+"/,
   "cloud-worker/tests/crypto-roundtrip.mjs": /T-ROOM Cloud Storage account key v1\|tanaka-note\.com\|test@example\.com/,

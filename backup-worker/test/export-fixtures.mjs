@@ -3,6 +3,7 @@ import { exportSpec } from '../src/export-backup.js';
 
 export const exportEnv = (service, db, bucket) => ({
   [exportSpec(service).binding]: db, [service === 'diary' ? 'DIARY_BACKUP' : 'BACKUP']: bucket,
+  ...(service === 'workout' ? { WORKOUT_DATABASE_ID: crypto.randomUUID() } : {}),
   D1_EXPORT_ACCOUNT_ID: '0'.repeat(32), D1_EXPORT_API_TOKEN: crypto.randomUUID()
 });
 export function sqlDump(db, service, migration) {
