@@ -50,7 +50,11 @@ try { for (const [name, engine, launch] of engines) {
               if (mode === 'safety' && !args[8]) throw safetyConfirmationError('fixture confirmation required');
               if (mode === 'cancel') { state.uploadAbort.abort(); throw new DOMException('fixture cancelled', 'AbortError'); }
               if (mode === 'active') return await new Promise((resolve, reject) => args[5].addEventListener('abort', () => reject(new DOMException('fixture cancelled', 'AbortError')), { once: true }));
-              this.saved++; return { thumbnailPending: mode === 'warning' };
+              this.saved++;
+              if (mode === 'deferred-warning') {
+                uploadVideoDetailsQueue.push({ session: state.session, file: args[0], uploadSignal: args[5] });
+              }
+              return { thumbnailPending: mode === 'warning' };
             };
             state.folderId = 8; state.crypto.folderKeys.set(8, __thumb.key); state.crypto.publicKey = {};
             state.folderUploadSelection = { directories: ['empty'], roots: ['empty'], files: [], looseFiles: [] };
@@ -61,6 +65,17 @@ try { for (const [name, engine, launch] of engines) {
                 foldersByPath: new Map([['empty', { existing: false, name: 'empty', parentPath: '' }]]) };
             };
             createEncryptedFolder = async () => { this.saved++; return { id: 9, key: __thumb.key }; };
+          },
+          deferThumbnails() {
+            this.thumbnailAttempts = 0;
+            makeThumbnail = async () => null;
+            saveUploadMediaDetails = () => new Promise(resolve => {
+              this.thumbnailAttempts++;
+              this.finishThumbnail = resolve;
+            });
+          },
+          thumbnailRunning() {
+            return Boolean(uploadVideoDetailsController);
           }
         };
       ` });
@@ -110,6 +125,26 @@ try { for (const [name, engine, launch] of engines) {
       assert.equal(await page.evaluate(() => __test.state.pendingSafetyUpload), null, 'closing does not execute pending safety confirmation');
       assert.equal(requests.length, requestCount, 'closing makes no API request');
     }
+    await page.evaluate(async () => {
+      __uploadTest.setup('deferred-warning');
+      __uploadTest.deferThumbnails();
+      await __uploadTest.uploadFiles([
+        new File(['fixture'], 'first.mp4', { type: 'video/mp4' }),
+        new File(['fixture'], 'second.mp4', { type: 'video/mp4' })
+      ], null, { skipExisting: false });
+    });
+    assert.equal(await page.locator('#upload-panel').isVisible(), false, 'the files finish before background thumbnails');
+    await page.waitForFunction(() => __uploadTest.thumbnailAttempts === 1);
+    await page.evaluate(() => __uploadTest.finishThumbnail(false));
+    assert.equal(await page.locator('#upload-panel').isVisible(), true);
+    assert.match(await page.locator('#upload-file-progress').textContent(), /1件のサムネイルを作成できませんでした/);
+    assert.equal(await page.locator('#upload-dismiss').isVisible(), true, 'a late thumbnail warning must be dismissible');
+    await click('#upload-dismiss');
+    await page.waitForFunction(() => __uploadTest.thumbnailAttempts === 2);
+    await page.evaluate(() => __uploadTest.finishThumbnail(false));
+    await page.waitForFunction(() => !__uploadTest.thumbnailRunning());
+    assert.equal(await page.locator('#upload-panel').isVisible(), false, 'later results respect dismissal');
+
     // Real confirmation controls keep ownership of pending files and transfer intents.
     for (const action of ['cancel', 'continue']) {
       await page.evaluate(async () => {
