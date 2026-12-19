@@ -11,7 +11,7 @@ const KNOWN_TABLES = new Set([
 ]);
 // Reviewed derived counts contain no Identity/link/credential/key references.
 // These triggers only maintain those counts; unknown triggers still stop cleanup.
-const KNOWN_TRIGGERS = new Set(["security_audit_daily_insert", "security_audit_daily_delete", "security_audit_daily_update", "health_members_only", "health_members_only_update", "payments_owner_only", "payments_owner_only_update", "household_account_guard", "household_account_guard_update", "portfolio_account_guard", "portfolio_account_guard_update", "workout_owner_only", "workout_owner_only_update"]);
+const KNOWN_TRIGGERS = new Set(["security_audit_daily_insert", "security_audit_daily_delete", "security_audit_daily_update", "health_members_only", "health_members_only_update", "payments_owner_only", "payments_owner_only_update", "household_account_guard", "household_account_guard_update", "portfolio_account_guard", "portfolio_account_guard_update", "workout_owner_only", "workout_owner_only_update", "study_log_owner_only", "study_log_owner_only_update"]);
 
 export const DISABLED_IDENTITY_CLEANUP_LIMIT = 20;
 
