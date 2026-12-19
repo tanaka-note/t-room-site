@@ -2,6 +2,7 @@ import { prepareKeys } from './record-crypto.mjs';
 import { cache, createStore, keyBinding, keyCacheId, checkpointCacheId, validKeys } from './store.mjs';
 import { $ } from './workout-dom.mjs';
 import { createWorkoutEditor } from './workout-editor.mjs';
+import { createWorkoutPicker } from './workout-picker.mjs';
 import { createWorkoutViews } from './workout-views.mjs';
 
 const navigation = globalThis.TroomDialogNavigation.create({ key: 'workoutDialog' });
@@ -19,7 +20,13 @@ function check(current) {
 function setBusy(value) {
   busy = value;
   $('login').disabled = value;
-  for (const id of ['save-day', 'logout', 'record-today', 'add-exercise', 'sync']) $(id).disabled = value || (!ready && !['logout', 'sync'].includes(id));
+  for (const id of ['save-day', 'logout', 'sync']) $(id).disabled = value || (!ready && id === 'save-day');
+  for (const id of ['record-today', 'edit-home-day', 'add-exercise']) {
+    const control = $(id);
+    control.disabled = !ready;
+    if (value && ready) control.setAttribute('aria-disabled', 'true');
+    else control.removeAttribute('aria-disabled');
+  }
   if (!value) document.dispatchEvent(new Event('troom:auto-update-ready'));
 }
 function clear(message) {
@@ -223,9 +230,13 @@ async function runEdit(action, reportError = tell) {
 }
 
 const getStore = () => ready ? store : null;
+const picker = createWorkoutPicker(navigation, () => busy);
 const editor = createWorkoutEditor({
-  navigation, getStore, isBusy: () => busy, runEdit, refresh: () => views.refresh(), tell
+  navigation, picker, getStore, isBusy: () => busy, runEdit, refresh: () => views.refresh(),
+  onDaySaved: date => views.showSavedDay(date), tell
 });
-const views = createWorkoutViews({ getStore, openDay: editor.openDay, openExercise: editor.openExercise });
+const views = createWorkoutViews({
+  picker, getStore, openDay: editor.openDay, openExercise: editor.openExercise, retryRecords: () => sync(true)
+});
 
 void resume();

@@ -172,14 +172,14 @@ export function createStore(api, session, keys, check) {
     return active;
   }
 
-  async function loadDay(date) {
+  async function loadDay(date, foreground = true) {
     if (!dateValid(date)) throw invalid();
     const entry = days.get(date);
     if (!entry) return { id: date, lines: [] };
     const cached = details.get(date);
     if (cached?.revision === entry.revision) return structuredClone(cached.day);
     const id = await opaqueId(keys, config, 'day', date);
-    const row = await api('/day?' + new URLSearchParams({ id, revision: entry.revision }));
+    const row = await api('/day?' + new URLSearchParams({ id, revision: entry.revision }), undefined, foreground);
     const day = await decryptRow(keys, config, expand(row));
     check();
     if (!dayValid(day) || day.id !== date || JSON.stringify(summarize(day).exercises) !== JSON.stringify(entry.exercises)) throw invalid();
@@ -194,7 +194,9 @@ export function createStore(api, session, keys, check) {
       const writes = [];
       if (kind === 'exercise') {
         if (!exerciseValid(value)) throw new Error('種目名と部位を確認してください。');
-        writes.push(await encryptRow(keys, config, kind, value));
+        const existing = exercises.get(value.id);
+        const registeredRevision = existing ? existing.registeredRevision : expectedRevision + 1;
+        writes.push(await encryptRow(keys, config, kind, { ...value, registeredRevision }));
       } else {
         if (!dateValid(value.id) || (value.lines.length && !dayValid(value))) throw new Error('実施日、重量、回数、セット数を確認してください。');
         if (value.lines.some(line => !exercises.has(line.exerciseId))) throw new Error('この種目を取得できません。');

@@ -1,6 +1,6 @@
-import { PARTS, today, dateValid, kg, partNames, previous, exerciseName, sortedExercises } from './domain.mjs';
-import { $, node, button, selectOptions } from './workout-dom.mjs';
-import { createNumberPicker, numberLabels } from './workout-number-picker.mjs';
+import { PARTS, today, dateValid, kg, partNames, visibleParts, previous, exerciseName, sortedExercises } from './domain.mjs';
+import { $, node, button } from './workout-dom.mjs';
+import { numberLabels } from './workout-picker.mjs';
 
 const parts = Object.entries(PARTS);
 
@@ -30,8 +30,8 @@ function drawNumber(control, line, field, hint) {
   if (hint) control.append(node('span', '過去最高', 'minor'));
 }
 
-export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, refresh, tell }) {
-  const numbers = createNumberPicker(navigation);
+export function createWorkoutEditor({ navigation, picker, getStore, isBusy, runEdit, refresh, onDaySaved, tell }) {
+  let dayExercises = [], selectedExercise = null;
   let draft, exerciseDraft, confirmation, conflictDay;
   let dirty = false, exerciseDirty = false;
 
@@ -60,6 +60,8 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
     dirty = false;
     clearConflict();
     $('day-lines').replaceChildren();
+    dayExercises = [];
+    selectDayExercise(null);
     $('day-error').textContent = '';
   }
 
@@ -72,9 +74,8 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
 
   function reset() {
     resetDay();
-    $('day-exercise').replaceChildren();
     resetExercise();
-    numbers.reset();
+    picker.reset();
     confirmation = null;
   }
 
@@ -87,7 +88,6 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
   navigation.register('exercise-dialog', { blocked: isBusy, guard: () => guard('exercise-dialog', exerciseDirty), onClose: resetExercise });
   for (const item of document.querySelectorAll('[data-close]')) item.onclick = () => navigation.close(item.dataset.close);
   globalThis.TRoomDatePicker.setNavigation(navigation);
-  globalThis.TRoomDateWheel.initialize(navigation, isBusy);
 
   for (const [id, label] of parts) {
     const element = node('label', null, 'check'), input = node('input');
@@ -106,19 +106,18 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
     $('exercise-name').value = existing?.name ?? '';
     $('exercise-archived').checked = existing?.archived ?? false;
     $('exercise-archived').disabled = !existing;
-    for (const input of $('exercise-parts').querySelectorAll('input')) input.checked = existing?.parts.includes(input.value) ?? false;
+    const selected = visibleParts(existing?.parts ?? []);
+    for (const input of $('exercise-parts').querySelectorAll('input')) input.checked = selected.includes(input.value);
     $('exercise-error').textContent = '';
     navigation.open('exercise-dialog');
   }
 
   $('add-exercise').onclick = () => openExercise();
-  $('add-inline-exercise').onclick = () => openExercise();
   $('exercise-form').oninput = () => { exerciseDirty = true; };
   $('exercise-form').onsubmit = event => {
     event.preventDefault();
     if (!exerciseDraft) return;
     return runEdit(async (store, check) => {
-      const draftWasCurrent = draft?.revision === store.revision;
       const name = $('exercise-name').value.trim();
       const selected = [...$('exercise-parts').querySelectorAll('input:checked')].map(input => input.value);
       const item = { id: exerciseDraft.id, name, parts: selected, archived: $('exercise-archived').checked };
@@ -139,28 +138,35 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
         return;
       }
       check();
-      if (draft && draftWasCurrent) draft.revision = store.revision;
       refresh();
-      if (draft) {
-        dayOptions(store);
-        $('day-exercise').value = item.id;
-      }
       await navigation.close('exercise-dialog', { force: true });
     }, message => { $('exercise-error').textContent = message; });
   };
 
+  function selectDayExercise(item) {
+    selectedExercise = item;
+    const control = $('day-exercise');
+    control.textContent = item?.label ?? '種目を選ぶ';
+    control.disabled = !dayExercises.length;
+  }
+
   function dayOptions(store) {
     if (!draft || !store) return;
     const part = $('day-part').value;
-    selectOptions($('day-exercise'), sortedExercises(store.exercises).filter(item => !item.archived && (!part || item.parts.includes(part)))
-      .map(item => {
-        const last = previous(store.days, item.id, draft.day.id).last;
-        return [item.id, item.name + '（' + partNames(item.parts) + (last ? '・最終 ' + last : '') + '）'];
-      }), '種目を選ぶ');
+    dayExercises = sortedExercises(store.exercises, part).filter(item => !item.archived)
+      .map(item => ({ id: item.id, label: item.name + '（' + partNames(item.parts) + '）' }));
+    selectDayExercise(dayExercises.find(item => item.id === selectedExercise?.id) ?? null);
   }
 
+  $('day-exercise').onclick = () => {
+    if (!draft || isBusy()) return;
+    const editing = draft;
+    picker.openChoice('種目', dayExercises, selectedExercise?.id, item => {
+      if (draft === editing) selectDayExercise(item);
+    });
+  };
   $('day-part').onchange = () => dayOptions(getStore());
-  selectOptions($('day-part'), parts, 'すべて');
+  picker.setOptions($('day-part'), parts, 'すべて');
   $('record-today').onclick = () => openDay(today());
 
   function openDay(date) {
@@ -207,38 +213,49 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
       if (dirty) ask('未保存の入力を破棄して、この日付に移動しますか？', change, '日付を変更する');
       else void change();
     };
-    const picker = document.querySelector('#date-wheel-dialog[open], #troom-calendar-dialog[open]');
-    if (picker) picker.addEventListener('close', afterPicker, { once: true });
+    const calendar = document.querySelector('#troom-calendar-dialog[open]');
+    if (calendar) calendar.addEventListener('close', afterPicker, { once: true });
     else queueMicrotask(afterPicker);
   };
 
   $('add-line').onclick = () => {
     const store = getStore();
     if (!draft || !store || isBusy()) return;
-    const item = store.exercises.get($('day-exercise').value);
+    const item = store.exercises.get(selectedExercise?.id);
     if (!item || item.archived) {
       dayError('追加する種目を選んでください。');
       $('day-exercise').focus();
       return;
     }
-    if (draft.day.lines.length >= 100) {
-      dayError('1日の記録に追加できる明細は100件までです。');
+    const existing = $('day-exercise-' + item.id);
+    if (existing) {
+      dayError('');
+      existing.querySelector('[data-add-record]').focus();
       return;
     }
     const { highest } = previous(store.days, item.id, draft.day.id);
     const line = { exerciseId: item.id, parts: [...item.parts], weight: highest, reps: 12, sets: null };
     if (highest !== null) draft.hints.add(line);
-    draft.day.lines.push(line);
+    addRecording(store, line);
+  };
+
+  function addRecording(store, line, after) {
+    if (!draft || isBusy()) return;
+    const lines = draft.day.lines;
+    if (lines.length >= 100) {
+      dayError('1日の記録は100件まで追加できます。');
+      return;
+    }
+    lines.splice(after ? lines.indexOf(after) + 1 : lines.length, 0, line);
     dirty = true;
     dayError('');
-    renderDayLines(store);
-    $('day-lines').lastElementChild?.querySelector('button[data-field="sets"]')?.focus({ preventScroll: true });
-  };
+    renderDayLines(store, line);
+  }
 
   function editNumber(line, field, control) {
     if (isBusy() || !draft) return;
     const editing = draft;
-    numbers.open(field, line[field], value => {
+    picker.openNumber(field, line[field], value => {
       if (draft !== editing) return;
       line[field] = value;
       if (field === 'weight') {
@@ -252,16 +269,18 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
 
   function editParts(line) {
     const panel = node('details'), chips = node('div', null, 'chips'), title = node('summary', partNames(line.parts));
+    const selected = visibleParts(line.parts);
     for (const [id, label] of parts) {
       const holder = node('label', null, 'check'), input = node('input');
       input.type = 'checkbox';
-      input.checked = line.parts.includes(id);
+      input.checked = selected.includes(id);
       input.onchange = () => {
-        if (isBusy() || (!input.checked && line.parts.length === 1)) {
-          input.checked = line.parts.includes(id);
+        const current = visibleParts(line.parts);
+        if (isBusy() || (!input.checked && current.length === 1)) {
+          input.checked = current.includes(id);
           return;
         }
-        line.parts = input.checked ? [...line.parts, id] : line.parts.filter(part => part !== id);
+        line.parts = input.checked ? [...current, id] : current.filter(part => part !== id);
         title.textContent = partNames(line.parts);
         dirty = true;
       };
@@ -272,29 +291,52 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
     return panel;
   }
 
-  function renderDayLines(store) {
-    $('day-lines').replaceChildren(...draft.day.lines.map(line => {
-      const card = node('article', null, 'item'), header = node('div', null, 'heading'), fields = node('div', null, 'fields');
-      header.append(node('h3', exerciseName(store.exercises, line.exerciseId)), button('削除', () => {
-        if (isBusy()) return;
-        const editing = draft;
-        ask('この明細を削除しますか？ 保存すると集計に反映されます。', () => {
-          if (draft !== editing) return;
-          editing.day.lines = editing.day.lines.filter(item => item !== line);
-          dirty = true;
-          renderDayLines(store);
-        }, '明細を削除');
-      }));
-      for (const [field, label] of Object.entries(numberLabels)) {
-        const wrapper = node('div');
-        const control = button('', () => editNumber(line, field, control));
-        drawNumber(control, line, field, field === 'weight' && draft.hints.has(line));
-        wrapper.append(node('span', label, 'minor'), control);
-        fields.append(wrapper);
+  function renderDayLines(store, focusedLine) {
+    const groups = new Map();
+    for (const line of draft.day.lines) {
+      if (!groups.has(line.exerciseId)) groups.set(line.exerciseId, []);
+      groups.get(line.exerciseId).push(line);
+    }
+    let focusControl;
+    const cards = [];
+    for (const [id, lines] of groups) {
+      const card = node('article', null, 'item');
+      card.id = 'day-exercise-' + id;
+      card.append(node('h3', exerciseName(store.exercises, id)));
+      for (const line of lines) {
+        const record = node('div', null, 'exercise-record');
+        const header = node('div', null, 'heading'), fields = node('div', null, 'fields');
+        header.append(editParts(line), button('削除', () => {
+          if (isBusy()) return;
+          const editing = draft;
+          ask('この記録を削除しますか？ 保存すると集計に反映されます。', () => {
+            if (draft !== editing) return;
+            editing.day.lines = editing.day.lines.filter(item => item !== line);
+            dirty = true;
+            renderDayLines(store);
+          }, '記録を削除');
+        }));
+        for (const [field, label] of Object.entries(numberLabels)) {
+          const wrapper = node('div');
+          const control = button('', () => editNumber(line, field, control));
+          drawNumber(control, line, field, field === 'weight' && draft.hints.has(line));
+          wrapper.append(node('span', label, 'minor'), control);
+          fields.append(wrapper);
+          if (line === focusedLine && field === 'sets') focusControl = control;
+        }
+        record.append(header, fields);
+        card.append(record);
       }
-      card.append(header, editParts(line), fields);
-      return card;
-    }));
+      const add = button('記録を追加', () => {
+        const last = lines.at(-1);
+        addRecording(store, { ...last, parts: [...last.parts], sets: null }, last);
+      });
+      add.dataset.addRecord = '';
+      card.append(add);
+      cards.push(card);
+    }
+    $('day-lines').replaceChildren(...cards);
+    focusControl?.focus({ preventScroll: true });
   }
 
   function showConflict(store, savedDay) {
@@ -335,7 +377,7 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
       check();
       await navigation.close('day-dialog', { force: true });
       check();
-      refresh();
+      onDaySaved(day.id);
       tell('記録を保存しました。');
     }, dayError);
   };

@@ -61,24 +61,22 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff">
 <title>ワークアウト</title>
-<link rel="manifest" href="./manifest.webmanifest?v=workout-398bd91e1f23">
+<link rel="manifest" href="./manifest.webmanifest?v=workout-ca10d27ad2d2">
 <link rel="icon" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./workout.css?v=workout-398bd91e1f23">
-<link rel="stylesheet" href="./date-wheel.css?v=workout-398bd91e1f23">
-<link rel="stylesheet" href="./troom-date-picker.css?v=workout-398bd91e1f23">
-<link rel="stylesheet" href="./tlain-login.css?v=workout-398bd91e1f23">
-<script src="./pwa-install.js?v=workout-398bd91e1f23" defer></script>
-<script src="./dialog-navigation.js?v=workout-398bd91e1f23" defer></script>
-<script src="./troom-date-picker.js?v=workout-398bd91e1f23" defer></script>
-<script src="./passkey-client.js?v=workout-398bd91e1f23" defer></script>
-<script src="./crypto-vault.js?v=workout-398bd91e1f23" defer></script>
-<script src="./tlain-login.js?v=workout-398bd91e1f23" defer></script>
-<script src="./date-wheel.js?v=workout-398bd91e1f23" defer></script>
-<script src="./workout.js?v=workout-398bd91e1f23" type="module"></script>
-  <meta name="troom-app-build" content="workout-398bd91e1f23">
+<link rel="stylesheet" href="./workout.css?v=workout-ca10d27ad2d2">
+<link rel="stylesheet" href="./troom-date-picker.css?v=workout-ca10d27ad2d2">
+<link rel="stylesheet" href="./tlain-login.css?v=workout-ca10d27ad2d2">
+<script src="./pwa-install.js?v=workout-ca10d27ad2d2" defer></script>
+<script src="./dialog-navigation.js?v=workout-ca10d27ad2d2" defer></script>
+<script src="./troom-date-picker.js?v=workout-ca10d27ad2d2" defer></script>
+<script src="./passkey-client.js?v=workout-ca10d27ad2d2" defer></script>
+<script src="./crypto-vault.js?v=workout-ca10d27ad2d2" defer></script>
+<script src="./tlain-login.js?v=workout-ca10d27ad2d2" defer></script>
+<script src="./workout.js?v=workout-ca10d27ad2d2" type="module"></script>
+  <meta name="troom-app-build" content="workout-ca10d27ad2d2">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=workout-398bd91e1f23">
+  <meta name="troom-service-worker" content="./sw.js?v=workout-ca10d27ad2d2">
 </head>
 <body>
 <main>
@@ -101,7 +99,7 @@
       <button type="button" data-view="home" aria-current="page">ホーム</button>
       <button type="button" data-view="history">履歴</button>
       <button type="button" data-view="stats">振り返り</button>
-      <button type="button" data-view="exercises">種目</button>
+      <button type="button" data-view="settings">設定</button>
     </nav>
     <p id="app-status" role="status" hidden></p>
     <div id="sync-row" hidden><button type="button" id="sync">再読み込み</button></div>
@@ -111,35 +109,55 @@
         <div class="total"><span>今月</span><strong id="month-count">—</strong></div>
         <div class="total"><span>これまで</span><strong id="all-count">—</strong></div>
       </div>
-      <button type="button" class="primary" id="record-today">今日の筋トレを記録</button>
-      <div id="home-calendar" class="calendar" aria-label="今月のトレーニング"></div>
+      <button type="button" class="primary" id="record-today" aria-haspopup="dialog" disabled>今日の筋トレを記録</button>
+      <section class="home-calendar-block" aria-labelledby="home-calendar-title">
+        <div class="heading">
+          <h3 id="home-calendar-title">今月のトレーニング</h3>
+          <span class="minor calendar-key">記録あり</span>
+        </div>
+        <div id="home-calendar" class="calendar"></div>
+      </section>
+      <section id="home-day" aria-labelledby="home-day-title" hidden>
+        <div class="heading">
+          <div><h3 id="home-day-title"></h3><p id="home-day-summary" class="minor"></p></div>
+          <button type="button" id="edit-home-day" aria-haspopup="dialog" disabled>この日を編集</button>
+        </div>
+        <div id="home-day-records" aria-live="polite"></div>
+      </section>
     </section>
     <section id="history" hidden aria-labelledby="history-title">
       <h2 id="history-title">履歴</h2>
       <div class="fields">
-        <label>種目<select id="history-exercise"></select></label>
-        <label>部位<select id="history-part"></select></label>
+        <label><span id="history-exercise-label">種目</span><button type="button" id="history-exercise" data-picker-label="種目" aria-labelledby="history-exercise-label history-exercise" aria-haspopup="dialog" disabled>すべて</button></label>
+        <label><span id="history-part-label">部位</span><button type="button" id="history-part" data-picker-label="部位" aria-labelledby="history-part-label history-part" aria-haspopup="dialog">すべて</button></label>
       </div>
-      <div id="history-list" class="list"></div><button id="more-history" type="button" hidden>さらに表示</button>
+      <div id="history-list"></div><button id="more-history" type="button" hidden>さらに表示</button>
     </section>
     <section id="stats" hidden aria-labelledby="stats-title">
       <h2 id="stats-title">振り返り</h2>
       <div class="fields">
-        <label>期間<select id="period"><option value="month">月</option><option value="year">年</option><option value="all">全期間</option></select></label>
+        <label><span id="period-label">期間</span><button type="button" id="period" data-picker-label="期間" aria-labelledby="period-label period" aria-haspopup="dialog">月</button></label>
         <label id="month-field">対象月<span class="date-input-shell"><input id="stat-month" readonly inputmode="none" data-date-wheel-mode="month" aria-haspopup="dialog"><button class="date-picker-button" type="button" data-date-picker-target="stat-month" data-date-picker-mode="month" aria-label="対象月をカレンダーから選ぶ">▦</button></span></label>
-        <label id="year-field" hidden>対象年<select id="stat-year"></select></label>
+        <label id="year-field" hidden><span id="stat-year-label">対象年</span><button type="button" id="stat-year" data-picker-label="対象年" aria-labelledby="stat-year-label stat-year" aria-haspopup="dialog" disabled>対象年を選ぶ</button></label>
       </div>
       <div id="stats-totals" class="totals"></div>
       <div id="stat-intervals" class="counts"></div>
-      <div class="fields"><label>グラフの種目<select id="graph-exercise"></select></label></div>
+      <div class="fields"><label><span id="graph-exercise-label">グラフの種目</span><button type="button" id="graph-exercise" data-picker-label="グラフの種目" aria-labelledby="graph-exercise-label graph-exercise" aria-haspopup="dialog" disabled>種目を選ぶ</button></label></div>
       <div id="graphs" hidden></div>
       <div id="stat-breakdown" class="fields"></div>
     </section>
-    <section id="exercises" hidden aria-labelledby="exercises-title">
-      <div class="heading"><h2 id="exercises-title">種目</h2><button id="add-exercise" class="primary" type="button">種目を登録</button></div>
-      <div id="exercise-list" class="list"></div>
+    <section id="settings" hidden aria-labelledby="settings-title">
+      <h2 id="settings-title">設定</h2>
+      <section class="workout-setting" aria-labelledby="exercises-title">
+        <div class="heading"><h3 id="exercises-title">種目管理</h3><button id="add-exercise" class="primary" type="button" aria-haspopup="dialog" disabled>種目を登録</button></div>
+        <div id="exercise-list" class="list"></div>
+      </section>
+      <section class="workout-setting" aria-labelledby="install-title">
+        <h3 id="install-title">アプリ</h3>
+        <button data-pwa-install type="button" hidden>ホームへ追加</button>
+        <p data-pwa-install-status role="status" hidden></p>
+      </section>
     </section>
-    <footer><button data-pwa-install type="button" hidden>ホームへ追加</button><p data-pwa-install-status role="status" hidden></p></footer>
   </section>
 </main>
 
@@ -147,10 +165,10 @@
   <div class="heading"><h2 id="day-title">筋トレの記録</h2><button type="button" data-close="day-dialog">閉じる</button></div>
   <div class="fields">
     <label>実施日<span class="date-input-shell"><input id="day-date" readonly inputmode="none" data-date-wheel-mode="date" aria-haspopup="dialog"><button class="date-picker-button" type="button" data-date-picker-target="day-date" data-date-picker-mode="date" aria-label="実施日をカレンダーから選ぶ">▦</button></span></label>
-    <label>部位で絞る<select id="day-part"></select></label>
-    <label>種目<select id="day-exercise"></select></label>
+    <label><span id="day-part-label">部位で絞る</span><button type="button" id="day-part" data-picker-label="部位" aria-labelledby="day-part-label day-part" aria-haspopup="dialog">すべて</button></label>
+    <div class="day-exercise-field"><span id="day-exercise-label">種目</span><button id="day-exercise" type="button" aria-labelledby="day-exercise-label day-exercise" aria-haspopup="dialog" disabled>種目を選ぶ</button></div>
   </div>
-  <div class="heading"><button id="add-line" type="button">選んだ種目を追加</button><button id="add-inline-exercise" type="button">種目を登録</button></div>
+  <div class="heading"><button id="add-line" type="button">種目の追加</button></div>
   <div id="day-lines"></div>
   <div id="day-conflict" hidden><p role="status">別の端末で更新されました。現在の入力を確認してから保存し直してください。</p><div id="day-saved-lines"></div><button id="accept-current" type="button">現在の入力を使う</button><button id="accept-saved" type="button">保存済みの内容を使う</button></div>
   <p id="day-error" role="alert"></p>
@@ -164,42 +182,15 @@
   <p id="exercise-error" role="alert"></p>
   <button class="primary" type="submit">保存する</button>
 </form></dialog>
-<dialog id="number-dialog" class="bottom-wheel" aria-labelledby="number-title"><div class="dialog-content">
-  <div class="heading"><h2 id="number-title">数値を選ぶ</h2><button type="button" data-close="number-dialog">キャンセル</button></div>
-  <div class="number-frame"><div id="number-columns"></div><span class="number-highlight" aria-hidden="true"></span></div>
-  <div class="heading"><button id="no-weight" type="button" hidden>重量なし</button><button id="number-done" class="primary" type="button">決定</button></div>
+<dialog id="picker-dialog" class="bottom-wheel" aria-labelledby="picker-title"><div class="dialog-content">
+  <div class="heading"><h2 id="picker-title"></h2><button type="button" data-close="picker-dialog">キャンセル</button></div>
+  <div class="picker-frame"><div id="picker-columns"></div><span class="picker-highlight" aria-hidden="true"></span></div>
+  <div class="heading"><button id="no-weight" type="button" hidden>重量なし</button><button id="picker-done" class="primary" type="button">決定</button></div>
 </div></dialog>
-<dialog id="date-wheel-dialog" class="date-wheel-dialog" aria-labelledby="date-wheel-title">
-    <section class="date-wheel-sheet">
-      <header class="date-wheel-head">
-        <button id="date-wheel-cancel" class="text-button" type="button">キャンセル</button>
-        <div>
-          <p id="date-wheel-title">日付を選択</p>
-          <strong id="date-wheel-value"></strong>
-        </div>
-        <button id="date-wheel-done" class="text-button" type="button">完了</button>
-      </header>
-      <div class="date-wheel-window">
-        <div class="date-wheel-highlight" aria-hidden="true"></div>
-        <div class="date-wheel-group">
-          <span>年</span>
-          <div id="date-wheel-year" class="date-wheel-column" role="listbox" aria-label="年"></div>
-        </div>
-        <div class="date-wheel-group">
-          <span>月</span>
-          <div id="date-wheel-month" class="date-wheel-column" role="listbox" aria-label="月"></div>
-        </div>
-        <div class="date-wheel-group">
-          <span>日</span>
-          <div id="date-wheel-day" class="date-wheel-column" role="listbox" aria-label="日"></div>
-        </div>
-      </div>
-    </section>
-  </dialog>
 <dialog id="confirm-dialog" aria-labelledby="confirm-title"><div class="dialog-content">
   <h2 id="confirm-title">確認</h2><p id="confirm-message"></p>
   <div class="heading"><button type="button" data-close="confirm-dialog">キャンセル</button><button id="confirm-action" type="button">破棄する</button></div>
 </div></dialog>
-  <script src="/assets/pwa-auto-update.js?v=workout-398bd91e1f23" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=workout-ca10d27ad2d2" defer></script>
 </body>
 </html>
