@@ -1,12 +1,14 @@
 import { SERVICES } from './registry.js';
 
+const optionalDatabases = { workout: 'WORKOUT_DATABASE_ID', 'study-log': 'STUDY_LOG_DATABASE_ID' };
+
 export function isBackupExportDisabled(service) {
   return service === 'ai' || service === 'downloader';
 }
 
 export function scheduledBackupServices(env) {
   return Object.keys(SERVICES).filter(service => service !== 'health' && !isBackupExportDisabled(service)
-    && (service !== 'workout' || Boolean(env?.WORKOUT_DB && env.WORKOUT_DATABASE_ID)));
+    && (!Object.hasOwn(optionalDatabases, service) || Boolean(env?.[SERVICES[service].binding] && env?.[optionalDatabases[service]])));
 }
 
 export async function dispatchBackup(env, service, scheduledTime) {

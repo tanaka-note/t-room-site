@@ -202,6 +202,8 @@ for (const entry of pages) {
       await expect(workout).toHaveAttribute("href", "./workout/");
       await expect(workout.locator(".topic-icon")).toHaveText("09");
       await expect(workout.getByRole("heading")).toHaveText("ワークアウト");
+      const studyLog = roomCards.getByRole("heading", { name: "学習記録" }).locator("..");
+      await expect(studyLog).toHaveAttribute("href", "./study-log/");
       const billing = roomCards.nth(9);
       await expect(billing).toHaveAttribute("href", "./billing/");
       await expect(billing.locator(".topic-icon")).toHaveText("10");

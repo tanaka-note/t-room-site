@@ -2,6 +2,7 @@
 import { digest } from './integrity.js';
 import { BILLING_ENCRYPTED_MIGRATION, SECURITY_BILLING_MIGRATION } from './billing-encrypted.js';
 const EXPECTED = {
+  "study-log": "5738cfefa03c8a8137e9089627b18202886d558a724f9d1dbd34443a107f07a0",
   "workout": "0cd52ddd54a96066e9fd97d26fc02507937eba337b7bde7bea8eb1be5f934900",
   "portfolio": "0f996aabee4cfcdec8a1ee2f5d5429b170727d19eba88351ec82577bdedc939a",
   "household": "2f7780c5512b5b1fbd610fc9860e4417832050d941773542871189032bfca10f",
@@ -79,6 +80,7 @@ export async function assertSchema(service, rows) {
   const schema=rows.filter(r=>r.tbl_name!=='d1_migrations').map(r=>[r.type,r.name,r.tbl_name,r.sql.replace(/\r\n?/g,'\n')]);
   const fingerprint = await digest(new TextEncoder().encode(JSON.stringify(schema)));
   if (service === 'security' && fingerprint === '001b189dc566cc705fc6485ff24e46fdc46830a83848c29f2414350bf7cb6afb') return; // 0035 Workout link schema.
+  if (service === 'security' && fingerprint === 'f458c0cb51db0bde0ffd79e588578b43a031b3d3da5548c23df29b6b6396f61f') return; // 0036 Study Log link schema.
   if(!reviewedSchemaMatches(service, EXPECTED[service], fingerprint)) throw new Error('SchemaReviewRequired');
 }
 // These fragments are pinned to the candidate SQL, including all old-writer

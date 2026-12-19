@@ -60,14 +60,16 @@ const SERVICE_REGISTRY = Object.freeze({
   household: Object.freeze({ displayName: "家計簿", binding: "HOUSEHOLD_AUTH" }),
   calendar: Object.freeze({ displayName: "カレンダー", binding: "CALENDAR_AUTH" }),
   portfolio: Object.freeze({ displayName: "資産運用報告", binding: "PORTFOLIO_AUTH" }),
-  workout: Object.freeze({ displayName: "ワークアウト", binding: "WORKOUT_AUTH" })
+  workout: Object.freeze({ displayName: "ワークアウト", binding: "WORKOUT_AUTH" }),
+  "study-log": Object.freeze({ displayName: "学習記録", binding: "STUDY_LOG_AUTH" })
 });
 const PRIMARY_ADMIN_CORE_LINKS = new Set([
   "cloud\u0000admin\u0000",
   "diary\u0000main-admin\u0000",
   "diary\u0000main-user\u0000",
   "billing\u0000owner\u0000",
-  "workout\u0000owner\u0000"
+  "workout\u0000owner\u0000",
+  "study-log\u0000owner\u0000"
 ]);
 const REGISTERED_IDENTITY_AUDIT_EVENTS = Object.freeze([
   "identity_approved",
@@ -77,7 +79,7 @@ const REGISTERED_IDENTITY_AUDIT_EVENTS = Object.freeze([
   "session_resume"
 ]);
 const ACTIVE_SESSION_START_EVENTS = new Set(["password_login_success", "passkey_login_success"]);
-const ACTIVE_SESSION_SERVICE_IDS = Object.freeze(["cloud", "diary", "billing", "inventory", "payments", "household", "calendar", "portfolio", "workout"]);
+const ACTIVE_SESSION_SERVICE_IDS = Object.freeze(["cloud", "diary", "billing", "inventory", "payments", "household", "calendar", "portfolio", "workout", "study-log"]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -2025,6 +2027,7 @@ async function validateServiceLinks(env, input, { identityId = null, admin = nul
     const rootFolderId = item.rootFolderId == null || item.rootFolderId === "" ? null : Number(item.rootFolderId);
     if (!service || !accountId) throw new HttpError(400, "サービス連携を確認してください。");
     if (service === "workout") throw new HttpError(403, "ワークアウトは第一管理者の既定連携です。");
+    if (service === "study-log") throw new HttpError(403, "学習記録は第一管理者の既定連携です。");
     if (["inventory", "payments"].includes(service)) {
       if (invitation || identityId !== PRIMARY_ADMIN_ID || admin?.identityId !== PRIMARY_ADMIN_ID || accountId !== "owner") {
         throw new HttpError(403, `${SERVICE_REGISTRY[service].displayName}は第一管理者本人のアカウントだけに連携できます。`);
@@ -2138,7 +2141,8 @@ async function ensurePrimaryAdminRecords(env) {
     { service: "diary", accountId: "main-admin", rootFolderId: null, displayLabel: OWNER_DISPLAY_NAME },
     { service: "diary", accountId: "main-user", rootFolderId: null, displayLabel: "田中宏知（一般ユーザー）" },
     { service: "billing", accountId: "owner", rootFolderId: null, displayLabel: OWNER_DISPLAY_NAME },
-    { service: "workout", accountId: "owner", rootFolderId: null, displayLabel: TANAKA_NAME }
+    { service: "workout", accountId: "owner", rootFolderId: null, displayLabel: TANAKA_NAME },
+    { service: "study-log", accountId: "owner", rootFolderId: null, displayLabel: TANAKA_NAME }
   ];
   for (const link of defaults) {
     const existing = await env.DB.prepare(`SELECT id FROM security_service_links
@@ -2515,7 +2519,7 @@ function endActiveSessionsStatement(env, reason, filter) {
 }
 
 function normalizeAuditEvent(input) {
-  const service = ["security", "cloud", "diary", "billing", "ai", "downloader", "downloader2", "inventory", "health", "payments", "household", "calendar", "portfolio", "workout"].includes(input?.service) ? input.service : "security";
+  const service = ["security", "cloud", "diary", "billing", "ai", "downloader", "downloader2", "inventory", "health", "payments", "household", "calendar", "portfolio", "workout", "study-log"].includes(input?.service) ? input.service : "security";
   const outcome = ["success", "failure", "blocked", "cancelled", "info"].includes(input?.outcome) ? input.outcome : "info";
   const authMethod = ["password", "passkey", "system", "windows-device"].includes(input?.authMethod) ? input.authMethod : null;
   return {

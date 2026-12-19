@@ -1,0 +1,12 @@
+{
+  "name": "t-room-study-log-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/index.js && node --check src/session.js && node --check src/records.js && node --check public/study-log.js && node --check public/editor.mjs && node --check public/timeline.mjs && node --check public/domain.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.121.0"
+  }
+}

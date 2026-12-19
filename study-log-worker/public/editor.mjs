@@ -1,0 +1,101 @@
+import { japanToday, validDate } from './domain.mjs';
+
+const $ = id => document.getElementById(id);
+
+export function createEditor(navigation, api, onSaved) {
+  const dialog = $('editor-dialog'), form = $('editor-form'), save = $('save');
+  const date = $('record-date'), hours = $('record-hours'), minutes = $('record-minutes');
+  const subject = $('record-subject'), scope = $('record-scope'), points = $('record-points');
+  let entry, initial, attempt, saving = false, generation = 0;
+  const values = () => [date.value, hours.value, minutes.value, subject.value, scope.value, points.value];
+  const dirty = () => Boolean(entry && JSON.stringify(values()) !== initial);
+  const active = () => saving || dirty();
+  const notifyReady = () => document.dispatchEvent(new Event('troom:auto-update-ready'));
+
+  function lock(value) {
+    saving = value;
+    for (const el of form.elements) el.disabled = value;
+  }
+
+  function reset() {
+    generation++;
+    entry = initial = attempt = null;
+    form.reset();
+    date.value = '';
+    $('save-status').textContent = '';
+    lock(false);
+  }
+
+  navigation.register('discard-dialog', { onClose: notifyReady });
+  navigation.register('editor-dialog', {
+    blocked: () => saving,
+    guard() {
+      if (!dirty()) return true;
+      navigation.open('discard-dialog');
+      return false;
+    },
+    onClose() {
+      reset();
+      notifyReady();
+    }
+  });
+  $('discard').onclick = async () => {
+    if (await navigation.close('discard-dialog')) await navigation.close('editor-dialog', { force: true });
+  };
+  for (const button of document.querySelectorAll('[data-close]')) button.onclick = () => navigation.close(button.dataset.close);
+  globalThis.TRoomDatePicker.setNavigation(navigation);
+  globalThis.TRoomDateWheel.initialize(navigation, () => saving);
+
+  function open(record) {
+    if (dialog.open) return;
+    reset();
+    entry = { id: record?.id || crypto.randomUUID(), revision: record?.revision || 0 };
+    $('editor-title').textContent = record ? '学習記録を編集' : '学習を記録';
+    date.value = record?.date ?? japanToday();
+    hours.value = record ? Math.floor(record.minutes / 60) : '';
+    minutes.value = record ? record.minutes % 60 : '';
+    subject.value = record?.subject ?? '';
+    scope.value = record?.scope ?? '';
+    points.value = record?.points ?? '';
+    initial = JSON.stringify(values());
+    navigation.open('editor-dialog');
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (saving || !entry) return;
+    const error = $('save-status');
+    const total = Number(hours.value) * 60 + Number(minutes.value);
+    if (!validDate(date.value) || date.value > japanToday()) {
+      error.textContent = '今日以前の学習日を選んでください。';
+      date.focus();
+      return;
+    }
+    if (total < 1 || total > 1440) {
+      error.textContent = '学習時間を1分から24時間で入力してください。';
+      minutes.focus();
+      return;
+    }
+    const content = { ...entry, date: date.value, minutes: total, subject: subject.value, scope: scope.value, points: points.value };
+    const serialized = JSON.stringify(content);
+    if (attempt?.serialized !== serialized) attempt = { serialized, operation: crypto.randomUUID() };
+    const current = generation;
+    error.textContent = '保存しています…';
+    lock(true);
+    try {
+      const { record } = await api('/records', { ...content, operation: attempt.operation });
+      if (current !== generation) return;
+      initial = JSON.stringify(values());
+      lock(false);
+      await navigation.close('editor-dialog', { force: true });
+      onSaved(record);
+    } catch (failure) {
+      if (current === generation) {
+        error.textContent = failure.message;
+        lock(false);
+        save.focus();
+      }
+    }
+  };
+  return { open, reset, active };
+}

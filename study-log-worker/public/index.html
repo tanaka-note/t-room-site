@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <script data-tlain-browser-guard>(function lineBrowserPolicy(scope) {
+  function isLine(userAgent) {
+    return /(?:^|[\s;(])Line\/\d+(?:\.|\b)/i.test(String(userAgent || ""));
+  }
+  function isApp() {
+    return Boolean(scope?.navigator?.standalone === true || ["standalone", "fullscreen", "minimal-ui"]
+      .some((mode) => scope?.matchMedia?.(`(display-mode: ${mode})`).matches));
+  }
+  function safeUrl(value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "https:" || url.hostname !== "tanaka-note.com" || url.port || url.username || url.password) return null;
+      return url;
+    } catch { return null; }
+  }
+  function externalUrl(value) {
+    const url = safeUrl(value);
+    if (!url) return null;
+    url.searchParams.delete("openInAppBrowser");
+    url.searchParams.set("openExternalBrowser", "1");
+    return url.href;
+  }
+  function appUrl(value, userAgent) {
+    const url = safeUrl(value);
+    if (!url || !/Android/i.test(userAgent || "")) return null;
+    const packageName = url.pathname.startsWith("/diary/") ? "jp.tanaka.troom.diary.twa"
+      : url.pathname.startsWith("/cloud/") ? "jp.tanaka.tcloud.twa" : null;
+    if (!packageName) return null;
+    url.searchParams.delete("openExternalBrowser");
+    url.searchParams.delete("openInAppBrowser");
+    // HTTPS data + a fixed existing package, not a new application URL scheme.
+    // Android parses the last #Intent block; URL fragments stay in the data URI.
+    return `intent://${url.host}${url.pathname}${url.search}${url.hash}#Intent;scheme=https;package=${packageName};S.browser_fallback_url=${encodeURIComponent(externalUrl(value))};end`;
+  }
+  const css = `:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif;background:#f5f6f4;color:#293831}*{box-sizing:border-box}body{margin:0;padding:24px 20px;min-height:100svh;display:grid;place-items:center}main{width:min(100%,460px);padding:32px 24px;border:1px solid #dce3dd;border-radius:18px;background:#fff}p{line-height:1.8}h1{font-size:1.25rem;line-height:1.6;margin:24px 0 16px}.brand{font-size:1.4rem;font-weight:700;letter-spacing:.06em}.actions{display:grid;gap:12px;margin:28px 0}a{display:block;padding:15px 18px;min-height:52px;border-radius:10px;text-align:center;font-weight:600;text-decoration:none;border:1px solid #587061;color:inherit;overflow-wrap:anywhere}a.primary{background:#506b59;color:#fff}a:focus-visible{outline:3px solid #8ca895;outline-offset:3px}.help{font-size:.9rem;color:#536158}.help strong{display:block}#app-note{font-size:.85rem}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{background:#161c19;color:#e4eae5}main{background:#202923;border-color:#3b4b40}.help{color:#becbbf}a.primary{background:#536f5c}}@media(max-width:360px){main{padding:24px 18px}body{padding:16px}}`;
+  function escape(value) {
+    return String(value).replace(/[&\u003c>"']/g, (char) => ({ "&": "&amp;", "\u003c": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  }
+  function contents(value, userAgent) {
+    const external = externalUrl(value), app = appUrl(value, userAgent);
+    return `\u003chead>\u003cmeta charset="utf-8">\u003cmeta name="viewport" content="width=device-width,initial-scale=1">\u003cmeta name="robots" content="noindex,nofollow">\u003ctitle>T-lain | ブラウザのご案内\u003c/title>\u003cstyle>${css}\u003c/style>\u003c/head>\u003cbody>\u003cmain aria-labelledby="browser-title">\u003cdiv class="brand">T-lain\u003c/div>\u003ch1 id="browser-title">このブラウザでは\u003cbr>T-lainを利用できません。\u003c/h1>\u003cp>安全なログイン・パスキー認証のため、T-lainアプリまたは通常のブラウザで開いてください。\u003c/p>\u003cdiv class="actions">${app ? `\u003ca id="open-app" class="primary" href="${escape(app)}" rel="noreferrer">T-lainアプリで開く\u003c/a>` : ""}${external ? `\u003ca id="open-browser" class="${app ? "" : "primary"}" href="${escape(external)}" rel="noreferrer">既定のブラウザで開く\u003c/a>` : ""}\u003c/div>${app ? '\u003cp id="app-note">このページに対応する日記／T-Cloudアプリを開きます。開かない場合は、既定のブラウザをご利用ください。\u003c/p>' : ""}\u003cp class="help">\u003cstrong>うまく開かない場合\u003c/strong>LINEのメニュー「…」から「デフォルトのブラウザで開く」を選択してください。\u003cbr>ホーム画面に追加したアプリは、ホーム画面からも開けます。\u003c/p>\u003c/main>\u003c/body>`;
+  }
+  function enforce() {
+    if (!scope || isApp() || !isLine(scope.navigator.userAgent)) return false;
+    scope.stop();
+    scope.document.documentElement.lang = "ja";
+    scope.document.documentElement.innerHTML = contents(scope.location.href, scope.navigator.userAgent);
+    // Restoring this document must keep the gate, never resume the old UI.
+    scope.addEventListener("pageshow", () => {
+      if (!scope.document.getElementById("browser-title")) enforce();
+    }, { once: true });
+    return true;
+  }
+  return { isLine, isApp, externalUrl, appUrl, contents, css, enforce };
+})(window).enforce();</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="theme-color" content="#f4f7f6">
+  <title>学習記録</title>
+  <meta name="troom-app-build" content="study-log-c10ca1991230">
+  <meta name="troom-auto-update" content="enabled">
+  <meta name="troom-service-worker" content="./sw.js?v=study-log-c10ca1991230">
+  <link rel="stylesheet" href="./study-log.css?v=study-log-c10ca1991230">
+  <link rel="stylesheet" href="./tlain-login.css?v=study-log-c10ca1991230">
+  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-c10ca1991230">
+  <link rel="stylesheet" href="./date-wheel.css?v=study-log-c10ca1991230">
+  <script src="./passkey-client.js?v=study-log-c10ca1991230" defer></script>
+  <script src="./tlain-login.js?v=study-log-c10ca1991230" defer></script>
+  <script src="./dialog-navigation.js?v=study-log-c10ca1991230" defer></script>
+  <script src="./troom-date-picker.js?v=study-log-c10ca1991230" defer></script>
+  <script src="./date-wheel.js?v=study-log-c10ca1991230" defer></script>
+  <script type="module" src="./study-log.js?v=study-log-c10ca1991230"></script>
+  <script src="/assets/pwa-auto-update.js?v=study-log-c10ca1991230" defer></script>
+</head>
+<body>
+  <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
+    <div class="tlain-login-card">
+      <h1 id="login-title">学習記録</h1>
+      <p class="tlain-login-guidance">パスキーを使ってログインしてください。</p>
+      <button id="login" class="passkey-login-button" type="button" disabled>
+        <svg class="passkey-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="7" r="3" /><path d="M2 20v-2a5 5 0 0 1 5-5h2m9-2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm-2.1 5.1L11 21m2-2 1.5 1.5" /></svg>
+        <span class="passkey-login-label">パスキーでログイン</span>
+      </button>
+      <p id="login-status" class="tlain-login-status" role="status"></p>
+      <p id="login-error" class="tlain-login-error" role="alert"></p>
+      <a class="tlain-login-recovery" href="/security/">Security Centerを開く</a>
+    </div>
+  </section>
+
+  <main id="app" class="shell" hidden>
+    <header class="app-header">
+      <div><p class="subject-label">社会保険労務士</p><h1>学習記録</h1></div>
+      <div class="account"><span id="display-name"></span><button id="logout" class="quiet" type="button">ログアウト</button></div>
+    </header>
+    <section class="overview" aria-label="学習時間の集計">
+      <dl class="stat"><dt>今週の学習時間</dt><dd id="week-total">—</dd></dl>
+      <dl class="stat"><dt>今月の学習時間</dt><dd id="month-total">—</dd></dl>
+      <button id="new-record" class="primary record-button" type="button"><span aria-hidden="true">＋</span> 記録する</button>
+    </section>
+    <p id="app-status" role="status" class="status"></p>
+    <section aria-labelledby="timeline-heading">
+      <h2 id="timeline-heading">最近の記録</h2>
+      <form id="filters" class="filters" role="search" aria-label="学習記録を検索">
+        <label>検索
+          <span class="search-field">
+            <input id="search" name="q" type="search" maxlength="120" autocomplete="off" placeholder="科目・範囲・学んだポイント">
+            <button id="search-clear" class="search-clear" type="button" aria-label="検索キーワードをクリア" hidden>×</button>
+          </span>
+        </label>
+        <label>科目<select id="filter-subject" name="subject"><option value="">すべての科目</option></select></label>
+        <div class="date-filter">
+          <label for="filter-date">学習日</label>
+          <span class="date-input-shell">
+            <input id="filter-date" name="date" type="text" readonly inputmode="none" placeholder="すべての日付" data-date-wheel-mode="date" aria-haspopup="dialog" aria-controls="date-wheel-dialog">
+            <button class="date-picker-button" data-date-picker-target="filter-date" data-date-picker-mode="date" aria-label="学習日をカレンダーから選ぶ" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></button>
+          </span>
+          <button id="date-clear" class="quiet date-clear" type="button" aria-label="学習日による絞り込みを解除" hidden>×</button>
+        </div>
+      </form>
+      <p id="list-status" role="status" class="status"></p>
+      <div id="timeline"></div>
+      <button id="more" type="button" hidden>もっと見る</button>
+      <button id="retry" type="button" hidden>読み込みを再試行</button>
+    </section>
+  </main>
+
+  <dialog id="editor-dialog" class="editor" aria-labelledby="editor-title">
+    <form id="editor-form">
+      <header class="dialog-header"><h2 id="editor-title">学習を記録</h2><button class="quiet close" data-close="editor-dialog" type="button" aria-label="記録画面を閉じる">×</button></header>
+      <div class="editor-grid">
+        <label>学習日<span class="date-input-shell">
+          <input id="record-date" type="text" readonly inputmode="none" data-date-wheel-mode="date" aria-haspopup="dialog" aria-controls="date-wheel-dialog">
+          <button class="date-picker-button" data-date-picker-target="record-date" data-date-picker-mode="date" aria-label="学習日をカレンダーから選ぶ" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></button>
+        </span></label>
+        <fieldset class="duration-fields">
+          <legend>学習時間</legend>
+          <label><input id="record-hours" type="number" min="0" max="24" step="1" inputmode="numeric"> 時間</label>
+          <label><input id="record-minutes" type="number" min="0" max="59" step="1" inputmode="numeric"> 分</label>
+        </fieldset>
+      </div>
+      <label>科目<select id="record-subject" required><option value="">科目を選択</option></select></label>
+      <label>学習範囲<input id="record-scope" maxlength="300" placeholder="例　概算保険料の延納" autocomplete="off"></label>
+      <label>学んだポイント<textarea id="record-points" rows="5" maxlength="4000" aria-describedby="points-help"></textarea></label>
+      <p id="points-help" class="hint">何が分かった？ どこで迷った？ 次に何を復習する？</p>
+      <p id="save-status" role="alert" class="status"></p>
+      <footer class="dialog-actions"><button id="save" class="primary" type="submit">保存する</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="discard-dialog" class="confirmation" aria-labelledby="discard-title">
+    <div><h2 id="discard-title">入力した内容を破棄しますか？</h2>
+      <footer class="dialog-actions"><button data-close="discard-dialog" type="button">入力を続ける</button><button id="discard" type="button" class="primary">破棄する</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="date-wheel-dialog" class="date-wheel-dialog" aria-labelledby="date-wheel-title">
+    <section class="date-wheel-sheet">
+      <header class="date-wheel-head">
+        <button id="date-wheel-cancel" type="button">キャンセル</button>
+        <div><p id="date-wheel-title">日付を選択</p><strong id="date-wheel-value"></strong></div>
+        <button id="date-wheel-done" type="button">完了</button>
+      </header>
+      <div class="date-wheel-window">
+        <div class="date-wheel-highlight" aria-hidden="true"></div>
+        <div class="date-wheel-group"><span>年</span><div id="date-wheel-year" class="date-wheel-column" role="listbox" aria-label="年"></div></div>
+        <div class="date-wheel-group"><span>月</span><div id="date-wheel-month" class="date-wheel-column" role="listbox" aria-label="月"></div></div>
+        <div class="date-wheel-group"><span>日</span><div id="date-wheel-day" class="date-wheel-column" role="listbox" aria-label="日"></div></div>
+      </div>
+    </section>
+  </dialog>
+</body>
+</html>
