@@ -9,7 +9,7 @@ on:
         description: 'Verify and release one main service (none = verification only)'
         type: choice
         default: none
-        options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar, workout]
+        options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar]
 permissions:
   contents: read
 concurrency:

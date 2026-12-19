@@ -116,6 +116,7 @@ export function affected(paths) {
       || /^assets\/(passkey|password-auth|session-policy|session-secret|security-audit|account-display)/.test(path)
       || /^tools\/password-auth/.test(path)) add('auth');
     if (/^cloud-worker\/public\/(crypto-vault|vendor\/argon2)/.test(path)) add('security', 'auth');
+    if (['security-worker/src/index.js', 'security-worker/src/rolling-sessions.js', 'security-worker/src/security-domain.js', 'security-worker/migrations/0035_workout_service.sql'].includes(path)) add('workout');
     if (path === 'cloud-worker/public/crypto-vault.js') add('tcloud-windows');
     if (['cloud-worker/src/windows-sync.js', 'cloud-worker/src/windows-catalog.js', 'cloud-worker/src/windows-updates.js', 'security-worker/src/windows-device-context.js'].includes(path)) add('tcloud-windows');
     // Registry build dependencies are the authoritative cross-service asset map.
