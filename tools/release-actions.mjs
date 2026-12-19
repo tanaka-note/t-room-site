@@ -11,14 +11,25 @@ export const workerName = target => {
   if (!productionTargets.includes(target)) throw new Error('Unknown production target');
   return `t-room-${target}`;
 };
-export function productionPlan(selected, { event, ref, requested = 'none', enabled = false }) {
+export function workoutLaunchRequiresOrderedRelease({ event, ref, base, head }) {
+  if (event !== 'push' || ref !== 'refs/heads/main') return false;
+  // The initial Workout rollout publishes the Backup Worker before its dependent changes.
+  const migration = 'security-worker/migrations/0035_workout_service.sql';
+  const args = /^0+$/.test(base)
+    ? ['ls-tree', '--name-only', head, '--', migration]
+    : ['diff', '--name-only', '--diff-filter=A', base, head, '--', migration];
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim() === migration;
+}
+export function productionPlan(selected, { event, ref, requested = 'none', enabled = false, workoutLaunch = false }) {
   if (ref !== 'refs/heads/main' || !enabled) return [];
   if (event === 'workflow_dispatch') {
     if (requested === 'none') return [];
     workerName(requested);
     return [requested];
   }
-  return event === 'push' ? productionTargets.filter(t => selected.includes(t)) : [];
+  return event === 'push'
+    ? productionTargets.filter(t => selected.includes(t) && !(workoutLaunch && ['site', 'security', 'diary', 'billing'].includes(t)))
+    : [];
 }
 export function manualVerification(target) {
   workerName(target);

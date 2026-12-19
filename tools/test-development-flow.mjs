@@ -216,7 +216,10 @@ test('CI automatically checks development pushes and never supersedes main push 
   assert.match(workflow, /pull_request:\r?\n\s+push:\r?\n\s+branches: \[main, 'codex\/\*\*'\]/);
   assert.match(workflow, /group: verify-\$\{\{ github\.ref == 'refs\/heads\/main' && github\.run_id \|\|/);
   assert.match(workflow, /cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/);
-  assert.match(workflow, /ciPlan\(\{event:process\.env\.VERIFY_EVENT,ref:process\.env\.VERIFY_REF,base:process\.env\.BASE_SHA,head:process\.env\.HEAD_SHA\}\)/);
+  assert.match(workflow, /const context=\{event:process\.env\.VERIFY_EVENT,ref:process\.env\.VERIFY_REF,base:process\.env\.BASE_SHA,head:process\.env\.HEAD_SHA\}/);
+  assert.match(workflow, /ciPlan\(context\)/);
+  assert.match(workflow, /const workoutLaunch=workoutLaunchRequiresOrderedRelease\(context\)/);
+  assert.match(workflow, /productionPlan\(selected,\{[^\n]+workoutLaunch\}\)/);
 });
 test('profiles only reference existing scripts/tests and no production mutations', () => {
   for (const target of targets) for (const c of commands(target)) {

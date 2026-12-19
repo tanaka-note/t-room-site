@@ -90,8 +90,9 @@ Security Centerの既存のサービス登録、アカウント連携、Session 
 
 ## 初回公開と復旧
 
-- 正式公開は共通の承認・検証を経て、検証済み `main` から行う。マージ前に公開順を調整し、トップページとSecurityの自動公開が初回準備に先行しないようにする。先に専用D1 `workout-db` と独立した `SESSION_SECRET` を用意し、`0001_workout.sql` を適用する。ワークアウトWorkerを既存のSecurityと監査Queueへ接続する。
+- 正式公開は共通の承認・検証を経て、検証済み `main` から行う。`0035_workout_service.sql` を初めて追加するmainへのpushでは、トップページ・Security・日記・請求書管理の自動公開を保留し、以下の順序で個別に公開する。先に専用D1 `workout-db` と独立した `SESSION_SECRET` を用意し、`0001_workout.sql` を適用する。ワークアウトWorkerを既存のSecurityと監査Queueへ接続する。
 - [共通D1/R2バックアップの初回公開手順](../backup-worker/README.md#初回公開の前提)に従い、Securityの移行前後の両方に対応するBackup Workerを先に反映する。専用D1を `WORKOUT_DB` と `WORKOUT_DATABASE_ID` に設定し、共通export認証の対象に加える。移行前のSecurityバックアップの成功と保存世代の読み戻しを確認する。
 - `0035_workout_service.sql` をSecurity D1へ適用し、新しいSecurity Workerを公開する。既存の第一管理者に田中宏知さんの `owner` 基幹連携が追加される。第一管理者の新規登録時にも基幹連携を初期作成する。
+- Securityの公開後、日記の共通復元アセットと請求書管理のbuild参照を対象サービスの通常手順で公開する。
 - ワークアウトの公開build、Security Centerの基幹連携、本人の通常ログインを確認してから、トップページのRoomsにリンクを公開する。共通スケジュールでワークアウトと移行後のSecurityのバックアップ成功を確認する。
 - 隔離復元は暗号文と復旧用envelopeを照合し、アカウントを無効化した状態で渡す。本番へ戻す復旧操作では認可を維持し、古い端末索引を再使用する前に復旧後の世代と再読込手順を確認する。
