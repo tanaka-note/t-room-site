@@ -172,14 +172,14 @@ export function createStore(api, session, keys, check) {
     return active;
   }
 
-  async function loadDay(date) {
+  async function loadDay(date, foreground = true) {
     if (!dateValid(date)) throw invalid();
     const entry = days.get(date);
     if (!entry) return { id: date, lines: [] };
     const cached = details.get(date);
     if (cached?.revision === entry.revision) return structuredClone(cached.day);
     const id = await opaqueId(keys, config, 'day', date);
-    const row = await api('/day?' + new URLSearchParams({ id, revision: entry.revision }));
+    const row = await api('/day?' + new URLSearchParams({ id, revision: entry.revision }), undefined, foreground);
     const day = await decryptRow(keys, config, expand(row));
     check();
     if (!dayValid(day) || day.id !== date || JSON.stringify(summarize(day).exercises) !== JSON.stringify(entry.exercises)) throw invalid();

@@ -5,7 +5,7 @@ body { margin: 0; }
 button, select, input { font: inherit; }
 button, input, select { min-height: 44px; border-radius: 10px; border: 1px solid #c9c9c9; background: #fff; color: #222; padding: .55rem .8rem; }
 button { cursor: pointer; }
-button:disabled { cursor: default; opacity: .55; }
+button:disabled, button[aria-disabled="true"] { cursor: default; opacity: .55; }
 :focus-visible { outline: 3px solid #577a68; outline-offset: 2px; }
 .primary { background: #3a5147; color: #fff; border-color: #3a5147; font-weight: 650; }
 #app { max-width: 880px; padding: 1rem max(1rem, env(safe-area-inset-left)) 2rem; margin: auto; }
@@ -26,6 +26,27 @@ h3 { font-size: 1rem; }
 .calendar span, .calendar button { padding: .4rem 0; align-content: center; min-width: 0; }
 .calendar [data-recorded] { background: #e4eee7; border-color: #788b7d; font-weight: 700; }
 .calendar .today { outline: 1px solid #647467; outline-offset: -3px; }
+.calendar [aria-pressed="true"] { background: #3a5147; color: #fff; border-color: #3a5147; font-weight: 700; }
+.home-calendar-block { margin-top: 1rem; }
+.home-calendar-block .calendar { margin-top: .4rem; }
+.calendar-key { display: inline-flex; align-items: center; gap: .35rem; }
+.calendar-key::before { content: ""; width: .65rem; height: .65rem; border: 1px solid #788b7d; border-radius: 3px; background: #e4eee7; }
+#home-day, .history-day, .workout-setting { border-top: 1px solid #ddd; padding-top: .7rem; }
+#home-day, .workout-setting { margin-top: .8rem; }
+#home-calendar-title, #home-day-title, #home-day-summary, .history-day h3, .workout-setting h3 { margin: 0; }
+#home-day-summary:empty { display: none; }
+.read-records { list-style: none; margin: .25rem 0 0; padding: 0; }
+.read-records li { padding: .45rem 0; }
+.read-records li + li { border-top: 1px solid #e8e8e8; }
+.read-record-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; overflow-wrap: anywhere; }
+.read-record-value { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.history-day { padding-bottom: .55rem; }
+.history-day .read-records li { padding-block: .25rem; border: 0; }
+.history-day .read-record-value { font-size: .88rem; }
+.read-status { margin: .55rem 0 0; }
+.read-status button { margin-top: .35rem; }
+.workout-setting [data-pwa-install] { margin-top: .5rem; }
+#exercise-list button { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .2rem .55rem; overflow-wrap: anywhere; }
 .list { display: grid; gap: .5rem; margin: .7rem 0; }
 .list button { text-align: left; }
 .fields { display: flex; flex-wrap: wrap; gap: .6rem; margin: .7rem 0; }
@@ -69,4 +90,3 @@ figcaption { font-variant-numeric: tabular-nums; min-height: 1.5rem; margin-top:
 .number-wheel button { display: block; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; scroll-snap-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .number-wheel button[aria-selected="true"] { font-weight: 750; }
 .number-highlight { position: absolute; top: 88px; height: 44px; inset-inline: 0; border-block: 1px solid #aab5ac; background: rgb(152 174 160 / .14); pointer-events: none; }
-footer { margin: 1rem 0; }

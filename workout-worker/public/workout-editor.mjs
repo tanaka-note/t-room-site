@@ -30,7 +30,7 @@ function drawNumber(control, line, field, hint) {
   if (hint) control.append(node('span', '過去最高', 'minor'));
 }
 
-export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, refresh, tell }) {
+export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, refresh, onDaySaved, tell }) {
   const picker = createWorkoutPicker(navigation);
   let dayExercises = [], selectedExercise = null;
   let draft, exerciseDraft, confirmation, conflictDay;
@@ -379,7 +379,7 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
       check();
       await navigation.close('day-dialog', { force: true });
       check();
-      refresh();
+      onDaySaved(day.id);
       tell('記録を保存しました。');
     }, dayError);
   };
