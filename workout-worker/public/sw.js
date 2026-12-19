@@ -1,22 +1,22 @@
-const CACHE_NAME = "t-room-workout-workout-189a1245e11b";
-const APP_BUILD_ID = "workout-189a1245e11b";
+const CACHE_NAME = "t-room-workout-workout-ca10d27ad2d2";
+const APP_BUILD_ID = "workout-ca10d27ad2d2";
 const STATIC_ASSETS = [
   "/workout/icons/icon-192.png",
   "/workout/icons/icon-512.png",
-  "/assets/pwa-auto-update.js?v=workout-189a1245e11b",
-  "/workout/crypto-vault.js?v=workout-189a1245e11b",
-  "/workout/date-wheel.css?v=workout-189a1245e11b",
-  "/workout/date-wheel.js?v=workout-189a1245e11b",
-  "/workout/dialog-navigation.js?v=workout-189a1245e11b",
-  "/workout/manifest.webmanifest?v=workout-189a1245e11b",
-  "/workout/passkey-client.js?v=workout-189a1245e11b",
-  "/workout/pwa-install.js?v=workout-189a1245e11b",
-  "/workout/tlain-login.css?v=workout-189a1245e11b",
-  "/workout/tlain-login.js?v=workout-189a1245e11b",
-  "/workout/troom-date-picker.css?v=workout-189a1245e11b",
-  "/workout/troom-date-picker.js?v=workout-189a1245e11b",
-  "/workout/workout.css?v=workout-189a1245e11b",
-  "/workout/workout.js?v=workout-189a1245e11b"
+  "/workout/date-wheel.css?v=workout-ca10d27ad2d2",
+  "/workout/date-wheel.js?v=workout-ca10d27ad2d2",
+  "/assets/pwa-auto-update.js?v=workout-ca10d27ad2d2",
+  "/workout/crypto-vault.js?v=workout-ca10d27ad2d2",
+  "/workout/dialog-navigation.js?v=workout-ca10d27ad2d2",
+  "/workout/manifest.webmanifest?v=workout-ca10d27ad2d2",
+  "/workout/passkey-client.js?v=workout-ca10d27ad2d2",
+  "/workout/pwa-install.js?v=workout-ca10d27ad2d2",
+  "/workout/tlain-login.css?v=workout-ca10d27ad2d2",
+  "/workout/tlain-login.js?v=workout-ca10d27ad2d2",
+  "/workout/troom-date-picker.css?v=workout-ca10d27ad2d2",
+  "/workout/troom-date-picker.js?v=workout-ca10d27ad2d2",
+  "/workout/workout.css?v=workout-ca10d27ad2d2",
+  "/workout/workout.js?v=workout-ca10d27ad2d2"
 ];
 // Only exact build URLs for public code/styles/icons may bypass the network.
 const CACHEABLE_ASSETS = STATIC_ASSETS.filter(value => {

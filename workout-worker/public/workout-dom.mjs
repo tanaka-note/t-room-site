@@ -12,8 +12,3 @@ export function button(label, action, className) {
   element.onclick = action;
   return element;
 }
-export function selectOptions(select, items, empty) {
-  const current = select.value;
-  select.replaceChildren(...(empty === undefined ? [] : [new Option(empty, '')]), ...items.map(([value, label]) => new Option(label, value)));
-  if ([...select.options].some(option => option.value === current)) select.value = current;
-}
