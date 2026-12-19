@@ -91,3 +91,8 @@ export function statistics(days, prefix) {
   }
   return { count, sets, reps, exercises, parts, intervals };
 }
+
+export const exerciseName = (exercises, id) => exercises.get(id)?.name ?? '種目';
+export function sortedExercises(exercises) {
+  return [...exercises.values()].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+}

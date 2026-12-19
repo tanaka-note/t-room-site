@@ -58,6 +58,7 @@ export async function handleRequest(request, env, context) {
   if (!path.startsWith('/api/')) {
     if (!['GET', 'HEAD'].includes(request.method)) throw new HttpError(405, 'この操作は利用できません。');
     const asset = path === '/' || path === '/index.html'
+      || /^\/workout-[a-z-]+\.mjs$/.test(path)
       || /^\/(?:workout|domain|store|record-crypto|household-crypto|build|dialog-navigation|date-wheel|troom-date-picker|tlain-login|pwa-install|app-auto-update|crypto-vault|passkey-client)\.(?:js|mjs|css)$/.test(path)
       || ['/sw.js','/manifest.webmanifest','/icons/favicon.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable.png','/icons/apple-touch-icon.png'].includes(path);
     if (!asset) throw new HttpError(404, 'ページが見つかりません。');

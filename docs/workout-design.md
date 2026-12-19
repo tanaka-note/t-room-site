@@ -67,6 +67,19 @@ Security Centerの既存のサービス登録、アカウント連携、Session 
 
 候補Dを採用する。白地（`#FFFFFF`）に濃いグレー（`#555555`）の横向きダンベルを置く。角を丸めたプレートが左右2枚ずつ並び、内側の2枚を細めのグリップでつなぐ。文字、枠、影は入れない。ホーム画面用とfaviconで同じ形を使い、PWAのマスクで見切れない余白を取る。
 
+## コードの変更箇所
+
+| 変えたいこと | 変更先 |
+| --- | --- |
+| ホーム・履歴・振り返り・種目一覧の表示 | [workout-views.mjs](../workout-worker/public/workout-views.mjs)。表示条件と一覧の表示件数を持ち、保存済みデータを読み取る。 |
+| 記録・種目の編集、閉じる操作、未保存確認、競合時の選択 | [workout-editor.mjs](../workout-worker/public/workout-editor.mjs)。編集中の値と変更有無はここで管理し、画面の開閉は共通のダイアログ処理につなぐ。 |
+| 数値ホイール | [workout-number-picker.mjs](../workout-worker/public/workout-number-picker.mjs)。選択中の値を管理し、確定した値を編集画面へ返す。 |
+| 記録の意味・日付・集計と入力値の検証 | [domain.mjs](../workout-worker/public/domain.mjs)。画面と端末側の保存処理で共用する。 |
+| ログイン、セッション、通信、画面の準備状態 | [workout.js](../workout-worker/public/workout.js)。編集操作の実行中とセッション切替の確認をここで共通化する。 |
+| 暗号化済みデータの読み込み、差分保存、再送、端末内キャッシュ | [store.mjs](../workout-worker/public/store.mjs) と [records.js](../workout-worker/src/records.js)。保存の成否と更新番号をここで確定する。 |
+
+集計の変更はドメイン処理へ反映し、各画面で同じ値を表示する。入力項目を増やす場合は、編集画面の仮入力、検証、保存する項目、集計への影響を一緒に確認する。
+
 ## 実装時の受け入れ確認
 
 - ダンベルプレスを胸・肩で登録する。記録時に過去最高重量、12回、セット数空欄が表示され、12回を10回へ直して保存できることをスマホ幅で確認する。複数の重量でセットを記録し、過去日を訂正しても他日の実績が変わらないことを確認する。
