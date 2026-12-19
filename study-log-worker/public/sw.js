@@ -1,17 +1,18 @@
-const CACHE_NAME = "t-room-study-log-study-log-c10ca1991230";
-const APP_BUILD_ID = "study-log-c10ca1991230";
+const CACHE_NAME = "t-room-study-log-study-log-f861baf11596";
+const APP_BUILD_ID = "study-log-f861baf11596";
 const STATIC_ASSETS = [
-  "/assets/pwa-auto-update.js?v=study-log-c10ca1991230",
-  "/study-log/date-wheel.css?v=study-log-c10ca1991230",
-  "/study-log/date-wheel.js?v=study-log-c10ca1991230",
-  "/study-log/dialog-navigation.js?v=study-log-c10ca1991230",
-  "/study-log/passkey-client.js?v=study-log-c10ca1991230",
-  "/study-log/study-log.css?v=study-log-c10ca1991230",
-  "/study-log/study-log.js?v=study-log-c10ca1991230",
-  "/study-log/tlain-login.css?v=study-log-c10ca1991230",
-  "/study-log/tlain-login.js?v=study-log-c10ca1991230",
-  "/study-log/troom-date-picker.css?v=study-log-c10ca1991230",
-  "/study-log/troom-date-picker.js?v=study-log-c10ca1991230"
+  "/assets/pwa-auto-update.js?v=study-log-f861baf11596",
+  "/study-log/date-wheel.css?v=study-log-f861baf11596",
+  "/study-log/date-wheel.js?v=study-log-f861baf11596",
+  "/study-log/dialog-navigation.js?v=study-log-f861baf11596",
+  "/study-log/passkey-client.js?v=study-log-f861baf11596",
+  "/study-log/selection-wheel.css?v=study-log-f861baf11596",
+  "/study-log/study-log.css?v=study-log-f861baf11596",
+  "/study-log/study-log.js?v=study-log-f861baf11596",
+  "/study-log/tlain-login.css?v=study-log-f861baf11596",
+  "/study-log/tlain-login.js?v=study-log-f861baf11596",
+  "/study-log/troom-date-picker.css?v=study-log-f861baf11596",
+  "/study-log/troom-date-picker.js?v=study-log-f861baf11596"
 ];
 
 const urls = new Set(STATIC_ASSETS.map(path => new URL(path, self.location.origin))

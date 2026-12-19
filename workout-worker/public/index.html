@@ -61,22 +61,23 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff">
 <title>ワークアウト</title>
-<link rel="manifest" href="./manifest.webmanifest?v=workout-ca10d27ad2d2">
+<link rel="manifest" href="./manifest.webmanifest?v=workout-a98351daf4f6">
 <link rel="icon" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./workout.css?v=workout-ca10d27ad2d2">
-<link rel="stylesheet" href="./troom-date-picker.css?v=workout-ca10d27ad2d2">
-<link rel="stylesheet" href="./tlain-login.css?v=workout-ca10d27ad2d2">
-<script src="./pwa-install.js?v=workout-ca10d27ad2d2" defer></script>
-<script src="./dialog-navigation.js?v=workout-ca10d27ad2d2" defer></script>
-<script src="./troom-date-picker.js?v=workout-ca10d27ad2d2" defer></script>
-<script src="./passkey-client.js?v=workout-ca10d27ad2d2" defer></script>
-<script src="./crypto-vault.js?v=workout-ca10d27ad2d2" defer></script>
-<script src="./tlain-login.js?v=workout-ca10d27ad2d2" defer></script>
-<script src="./workout.js?v=workout-ca10d27ad2d2" type="module"></script>
-  <meta name="troom-app-build" content="workout-ca10d27ad2d2">
+<link rel="stylesheet" href="./workout.css?v=workout-a98351daf4f6">
+<link rel="stylesheet" href="./troom-date-picker.css?v=workout-a98351daf4f6">
+<link rel="stylesheet" href="./selection-wheel.css?v=workout-a98351daf4f6">
+<link rel="stylesheet" href="./tlain-login.css?v=workout-a98351daf4f6">
+<script src="./pwa-install.js?v=workout-a98351daf4f6" defer></script>
+<script src="./dialog-navigation.js?v=workout-a98351daf4f6" defer></script>
+<script src="./troom-date-picker.js?v=workout-a98351daf4f6" defer></script>
+<script src="./passkey-client.js?v=workout-a98351daf4f6" defer></script>
+<script src="./crypto-vault.js?v=workout-a98351daf4f6" defer></script>
+<script src="./tlain-login.js?v=workout-a98351daf4f6" defer></script>
+<script src="./workout.js?v=workout-a98351daf4f6" type="module"></script>
+  <meta name="troom-app-build" content="workout-a98351daf4f6">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=workout-ca10d27ad2d2">
+  <meta name="troom-service-worker" content="./sw.js?v=workout-a98351daf4f6">
 </head>
 <body>
 <main>
@@ -185,12 +186,12 @@
 <dialog id="picker-dialog" class="bottom-wheel" aria-labelledby="picker-title"><div class="dialog-content">
   <div class="heading"><h2 id="picker-title"></h2><button type="button" data-close="picker-dialog">キャンセル</button></div>
   <div class="picker-frame"><div id="picker-columns"></div><span class="picker-highlight" aria-hidden="true"></span></div>
-  <div class="heading"><button id="no-weight" type="button" hidden>重量なし</button><button id="picker-done" class="primary" type="button">決定</button></div>
+  <div class="heading"><button id="no-weight" data-picker-alternate type="button" hidden>重量なし</button><button id="picker-done" class="primary" type="button">決定</button></div>
 </div></dialog>
 <dialog id="confirm-dialog" aria-labelledby="confirm-title"><div class="dialog-content">
   <h2 id="confirm-title">確認</h2><p id="confirm-message"></p>
   <div class="heading"><button type="button" data-close="confirm-dialog">キャンセル</button><button id="confirm-action" type="button">破棄する</button></div>
 </div></dialog>
-  <script src="/assets/pwa-auto-update.js?v=workout-ca10d27ad2d2" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=workout-a98351daf4f6" defer></script>
 </body>
 </html>

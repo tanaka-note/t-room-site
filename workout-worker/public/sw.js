@@ -1,22 +1,23 @@
-const CACHE_NAME = "t-room-workout-workout-ca10d27ad2d2";
-const APP_BUILD_ID = "workout-ca10d27ad2d2";
+const CACHE_NAME = "t-room-workout-workout-a98351daf4f6";
+const APP_BUILD_ID = "workout-a98351daf4f6";
 const STATIC_ASSETS = [
   "/workout/icons/icon-192.png",
   "/workout/icons/icon-512.png",
-  "/workout/date-wheel.css?v=workout-ca10d27ad2d2",
-  "/workout/date-wheel.js?v=workout-ca10d27ad2d2",
-  "/assets/pwa-auto-update.js?v=workout-ca10d27ad2d2",
-  "/workout/crypto-vault.js?v=workout-ca10d27ad2d2",
-  "/workout/dialog-navigation.js?v=workout-ca10d27ad2d2",
-  "/workout/manifest.webmanifest?v=workout-ca10d27ad2d2",
-  "/workout/passkey-client.js?v=workout-ca10d27ad2d2",
-  "/workout/pwa-install.js?v=workout-ca10d27ad2d2",
-  "/workout/tlain-login.css?v=workout-ca10d27ad2d2",
-  "/workout/tlain-login.js?v=workout-ca10d27ad2d2",
-  "/workout/troom-date-picker.css?v=workout-ca10d27ad2d2",
-  "/workout/troom-date-picker.js?v=workout-ca10d27ad2d2",
-  "/workout/workout.css?v=workout-ca10d27ad2d2",
-  "/workout/workout.js?v=workout-ca10d27ad2d2"
+  "/workout/date-wheel.css?v=workout-a98351daf4f6",
+  "/workout/date-wheel.js?v=workout-a98351daf4f6",
+  "/assets/pwa-auto-update.js?v=workout-a98351daf4f6",
+  "/workout/crypto-vault.js?v=workout-a98351daf4f6",
+  "/workout/dialog-navigation.js?v=workout-a98351daf4f6",
+  "/workout/manifest.webmanifest?v=workout-a98351daf4f6",
+  "/workout/passkey-client.js?v=workout-a98351daf4f6",
+  "/workout/pwa-install.js?v=workout-a98351daf4f6",
+  "/workout/selection-wheel.css?v=workout-a98351daf4f6",
+  "/workout/tlain-login.css?v=workout-a98351daf4f6",
+  "/workout/tlain-login.js?v=workout-a98351daf4f6",
+  "/workout/troom-date-picker.css?v=workout-a98351daf4f6",
+  "/workout/troom-date-picker.js?v=workout-a98351daf4f6",
+  "/workout/workout.css?v=workout-a98351daf4f6",
+  "/workout/workout.js?v=workout-a98351daf4f6"
 ];
 // Only exact build URLs for public code/styles/icons may bypass the network.
 const CACHEABLE_ASSETS = STATIC_ASSETS.filter(value => {

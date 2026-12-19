@@ -1,4 +1,5 @@
 import { japanToday, validDate } from './domain.mjs';
+import { createSelectionPicker } from './selection-wheel.mjs';
 
 const $ = id => document.getElementById(id);
 
@@ -11,6 +12,24 @@ export function createEditor(navigation, api, onSaved) {
   const dirty = () => Boolean(entry && JSON.stringify(values()) !== initial);
   const active = () => saving || dirty();
   const notifyReady = () => document.dispatchEvent(new Event('troom:auto-update-ready'));
+  const picker = createSelectionPicker(navigation, () => saving);
+  const setHours = bindDuration(hours, '時間', 24);
+  const setMinutes = bindDuration(minutes, '分', 59);
+
+  function bindDuration(control, unit, maximum) {
+    const text = value => value + unit;
+    function update(value) {
+      control.value = String(value);
+      control.textContent = text(value);
+    }
+    control.onclick = () => {
+      const column = picker.wheel({
+        key: control.id, label: unit, minimum: 0, maximum, initial: Number(control.value), text
+      });
+      picker.open(unit, [column], ([value]) => update(value));
+    };
+    return update;
+  }
 
   function lock(value) {
     saving = value;
@@ -21,6 +40,9 @@ export function createEditor(navigation, api, onSaved) {
     generation++;
     entry = initial = attempt = null;
     form.reset();
+    picker.reset();
+    setHours(0);
+    setMinutes(0);
     date.value = '';
     $('save-status').textContent = '';
     lock(false);
@@ -52,8 +74,10 @@ export function createEditor(navigation, api, onSaved) {
     entry = { id: record?.id || crypto.randomUUID(), revision: record?.revision || 0 };
     $('editor-title').textContent = record ? '学習記録を編集' : '学習を記録';
     date.value = record?.date ?? japanToday();
-    hours.value = record ? Math.floor(record.minutes / 60) : '';
-    minutes.value = record ? record.minutes % 60 : '';
+    if (record) {
+      setHours(Math.floor(record.minutes / 60));
+      setMinutes(record.minutes % 60);
+    }
     subject.value = record?.subject ?? '';
     scope.value = record?.scope ?? '';
     points.value = record?.points ?? '';
@@ -72,7 +96,7 @@ export function createEditor(navigation, api, onSaved) {
       return;
     }
     if (total < 1 || total > 1440) {
-      error.textContent = '学習時間を1分から24時間で入力してください。';
+      error.textContent = '学習時間を1分から24時間で選んでください。';
       minutes.focus();
       return;
     }
