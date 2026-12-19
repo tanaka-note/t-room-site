@@ -1,6 +1,6 @@
 import { PARTS, today, dateValid, kg, partNames, visibleParts, previous, exerciseName, sortedExercises } from './domain.mjs';
-import { $, node, button, selectOptions } from './workout-dom.mjs';
-import { createWorkoutPicker, numberLabels } from './workout-number-picker.mjs';
+import { $, node, button } from './workout-dom.mjs';
+import { numberLabels } from './workout-picker.mjs';
 
 const parts = Object.entries(PARTS);
 
@@ -30,8 +30,7 @@ function drawNumber(control, line, field, hint) {
   if (hint) control.append(node('span', '過去最高', 'minor'));
 }
 
-export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, refresh, onDaySaved, tell }) {
-  const picker = createWorkoutPicker(navigation);
+export function createWorkoutEditor({ navigation, picker, getStore, isBusy, runEdit, refresh, onDaySaved, tell }) {
   let dayExercises = [], selectedExercise = null;
   let draft, exerciseDraft, confirmation, conflictDay;
   let dirty = false, exerciseDirty = false;
@@ -89,7 +88,6 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
   navigation.register('exercise-dialog', { blocked: isBusy, guard: () => guard('exercise-dialog', exerciseDirty), onClose: resetExercise });
   for (const item of document.querySelectorAll('[data-close]')) item.onclick = () => navigation.close(item.dataset.close);
   globalThis.TRoomDatePicker.setNavigation(navigation);
-  globalThis.TRoomDateWheel.initialize(navigation, isBusy);
 
   for (const [id, label] of parts) {
     const element = node('label', null, 'check'), input = node('input');
@@ -163,12 +161,12 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
   $('day-exercise').onclick = () => {
     if (!draft || isBusy()) return;
     const editing = draft;
-    picker.openExercise(dayExercises, selectedExercise?.id, item => {
+    picker.openChoice('種目', dayExercises, selectedExercise?.id, item => {
       if (draft === editing) selectDayExercise(item);
     });
   };
   $('day-part').onchange = () => dayOptions(getStore());
-  selectOptions($('day-part'), parts, 'すべて');
+  picker.setOptions($('day-part'), parts, 'すべて');
   $('record-today').onclick = () => openDay(today());
 
   function openDay(date) {
@@ -215,8 +213,8 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
       if (dirty) ask('未保存の入力を破棄して、この日付に移動しますか？', change, '日付を変更する');
       else void change();
     };
-    const picker = document.querySelector('#date-wheel-dialog[open], #troom-calendar-dialog[open]');
-    if (picker) picker.addEventListener('close', afterPicker, { once: true });
+    const calendar = document.querySelector('#troom-calendar-dialog[open]');
+    if (calendar) calendar.addEventListener('close', afterPicker, { once: true });
     else queueMicrotask(afterPicker);
   };
 

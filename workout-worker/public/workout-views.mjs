@@ -1,5 +1,5 @@
 import { PARTS, today, kg, partNames, visibleParts, history, previous, statistics, exerciseName, sortedExercises } from './domain.mjs';
-import { $, node, button, selectOptions } from './workout-dom.mjs';
+import { $, node, button } from './workout-dom.mjs';
 
 const week = ['日', '月', '火', '水', '木', '金', '土'];
 const parts = Object.entries(PARTS);
@@ -94,7 +94,7 @@ function chart(title, points, key) {
   return figure;
 }
 
-export function createWorkoutViews({ getStore, openDay, openExercise, retryRecords }) {
+export function createWorkoutViews({ picker, getStore, openDay, openExercise, retryRecords }) {
   let view = 'home';
   let homeDate, homeRead = 0;
   let pageSize = historyPageSize, historyObserver, historyQueue = [], historyRunning = 0;
@@ -115,10 +115,10 @@ export function createWorkoutViews({ getStore, openDay, openExercise, retryRecor
     const store = getStore();
     if (!store) return;
     const items = sortedExercises(store.exercises).map(item => [item.id, item.name]);
-    selectOptions($('history-exercise'), items, 'すべて');
-    selectOptions($('graph-exercise'), items, '種目を選ぶ');
+    picker.setOptions($('history-exercise'), items, 'すべて');
+    picker.setOptions($('graph-exercise'), items, '種目を選ぶ');
     const years = [...new Set([today().slice(0, 4), ...[...store.days.keys()].map(day => day.slice(0, 4))])].sort().reverse();
-    selectOptions($('stat-year'), years.map(year => [year, year + '年']));
+    picker.setOptions($('stat-year'), years.map(year => [year, year + '年']));
     render[view](store);
   }
 
@@ -127,9 +127,12 @@ export function createWorkoutViews({ getStore, openDay, openExercise, retryRecor
     homeRead++;
     pageSize = historyPageSize;
     stopHistoryReads();
-    for (const id of ['home-calendar', 'home-day-title', 'home-day-summary', 'home-day-records', 'history-list', 'exercise-list', 'stats-totals', 'graphs', 'stat-breakdown', 'stat-intervals', 'history-exercise', 'graph-exercise']) {
+    for (const id of ['home-calendar', 'home-day-title', 'home-day-summary', 'home-day-records', 'history-list', 'exercise-list', 'stats-totals', 'graphs', 'stat-breakdown', 'stat-intervals']) {
       $(id).replaceChildren();
     }
+    picker.setOptions($('history-exercise'), [], 'すべて');
+    picker.setOptions($('graph-exercise'), [], '種目を選ぶ');
+    picker.setOptions($('stat-year'), []);
     $('home-day').hidden = true;
     $('more-history').hidden = true;
     $('month-count').textContent = $('all-count').textContent = '—';
@@ -273,7 +276,7 @@ export function createWorkoutViews({ getStore, openDay, openExercise, retryRecor
   }
   $('more-history').onclick = () => { pageSize += historyPageSize; renderHistory(getStore(), true); };
   for (const id of ['history-exercise', 'history-part']) $(id).onchange = () => { pageSize = historyPageSize; renderHistory(getStore()); };
-  selectOptions($('history-part'), parts, 'すべて');
+  picker.setOptions($('history-part'), parts, 'すべて');
 
   function measure(label, value) {
     const total = node('div', null, 'total');
@@ -299,6 +302,7 @@ export function createWorkoutViews({ getStore, openDay, openExercise, retryRecor
     const points = [...(data.exercises.get(chosen)?.points ?? [])].sort((a, b) => a.date.localeCompare(b.date));
     $('graphs').replaceChildren(chart('日別の最高重量', points.filter(point => point.weight !== null), 'weight'), chart('日別の合計回数', points, 'reps'));
   }
+  picker.setOptions($('period'), [['month', '月'], ['year', '年'], ['all', '全期間']]);
   $('stat-month').value = today().slice(0, 7);
   for (const id of ['period', 'stat-month', 'stat-year', 'graph-exercise']) $(id).onchange = () => renderStats(getStore());
 

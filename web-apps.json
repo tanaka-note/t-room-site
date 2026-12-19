@@ -737,9 +737,7 @@
         "household-worker/public/household-crypto.mjs",
         "diary-worker/public/dialog-navigation.js",
         "payments-worker/public/troom-date-picker.js",
-        "payments-worker/public/troom-date-picker.css",
-        "payments-worker/public/date-wheel.js",
-        "payments-worker/public/date-wheel.css"
+        "payments-worker/public/troom-date-picker.css"
       ],
       "assetCopies": [
         {
@@ -777,14 +775,6 @@
         {
           "source": "payments-worker/public/troom-date-picker.css",
           "copy": "workout-worker/public/troom-date-picker.css"
-        },
-        {
-          "source": "payments-worker/public/date-wheel.js",
-          "copy": "workout-worker/public/date-wheel.js"
-        },
-        {
-          "source": "payments-worker/public/date-wheel.css",
-          "copy": "workout-worker/public/date-wheel.css"
         }
       ],
       "buildConstants": [
