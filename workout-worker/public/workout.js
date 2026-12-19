@@ -1,6 +1,6 @@
 import { PARTS, today, dateValid, limits, kg, partNames, history, previous, statistics } from './domain.mjs';
 import { prepareKeys } from './record-crypto.mjs';
-import { cache, createStore, keyBinding, keyCacheId, validKeys } from './store.mjs';
+import { cache, createStore, keyBinding, keyCacheId, checkpointCacheId, validKeys } from './store.mjs';
 
 const $ = id => document.getElementById(id);
 const navigation = globalThis.TroomDialogNavigation.create({ key: 'workoutDialog' });
@@ -163,7 +163,11 @@ $('login').onclick = async () => {
     session = await api('/passkey/handoff', { handoffToken: auth.handoff.handoffToken }, false);
     channel?.postMessage('session-changed');
     $('login-status').textContent = '暗号鍵を準備しています…';
-    const { keys, keyId } = await prepareKeys(unlockApi, session, auth.prfOutput, () => check(current));
+    const { keys, keyId } = await prepareKeys(unlockApi, session, auth.prfOutput, () => check(current), async () => {
+      const known = await cache('get', checkpointCacheId(session));
+      check(current);
+      if (known || session.keyId) throw new Error('以前使った暗号鍵を確認できません。新しい鍵の作成を停止しました。');
+    });
     check(current);
     session.keyId = keyId;
     await cache('put', keyCacheId(session), { binding: keyBinding(session), keys, expiresAt: session.expiresAt });
@@ -390,6 +394,7 @@ navigation.register('exercise-dialog', { blocked: () => busy, guard: () => guard
   onClose: () => { exerciseDraft = null; exerciseDirty = false; $('exercise-form').reset(); } });
 navigation.register('number-dialog', { onClose: () => { wheel = null; $('number-columns').replaceChildren(); } });
 for (const item of document.querySelectorAll('[data-close]')) item.onclick = () => navigation.close(item.dataset.close);
+globalThis.TRoomDatePicker.setNavigation(navigation);
 globalThis.TRoomDateWheel.initialize(navigation, () => busy);
 
 for (const [id, label] of parts) {

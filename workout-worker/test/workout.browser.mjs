@@ -62,6 +62,11 @@ try {
   await page.locator('#exercise-dialog').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'ホーム', exact: true }).click();
   await page.locator('#record-today').click();
+  await page.getByRole('button', { name: '実施日をカレンダーから選ぶ' }).click();
+  await page.locator('#troom-calendar-dialog').waitFor({ state: 'visible' });
+  await page.evaluate(() => window.history.back());
+  await page.locator('#troom-calendar-dialog').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#day-dialog').isVisible(), true);
   await page.locator('#day-exercise').selectOption({ index: 1 });
   await page.locator('#add-line').click();
   assert.match(await page.locator('[data-field=reps]').textContent(), /12回/);

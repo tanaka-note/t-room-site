@@ -3,7 +3,7 @@ import { wrapMaster, unwrapMaster, recordKeys, keyScope } from './household-cryp
 const enc = new TextEncoder();
 export const scope = (session, keyId) => ({ householdId: 'workout:' + session.accountId, keyId });
 
-export async function prepareKeys(api, session, prf, check) {
+export async function prepareKeys(api, session, prf, check, beforeInitialize = () => {}) {
   if (!(prf instanceof Uint8Array) || prf.length !== 32) {
     throw new Error('この環境ではパスキーで暗号鍵を開けません。PRFに対応するブラウザでお試しください。');
   }
@@ -14,6 +14,8 @@ export async function prepareKeys(api, session, prf, check) {
   check();
   let config = context.config;
   if (!config) {
+    await beforeInitialize();
+    check();
     const keyId = crypto.randomUUID(), master = crypto.getRandomValues(new Uint8Array(32));
     try {
       const wrappedKey = await wrapMaster(master, context.publicKey, keyScope(scope(session, keyId)));

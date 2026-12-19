@@ -44,6 +44,7 @@ export async function cache(action, id, value) {
   }
 }
 export const keyCacheId = session => 'key:' + session.sessionContext;
+export const checkpointCacheId = session => 'checkpoint:' + session.accountId + ':' + session.identityId;
 export const keyBinding = session => JSON.stringify([session.sessionContext, session.identityId, session.credentialId,
   session.linkId, session.accountId, session.epoch, session.version, session.keyId]);
 export function validKeys(keys) {
@@ -56,7 +57,7 @@ export function validKeys(keys) {
 export function createStore(api, session, keys, check) {
   const config = scope(session, session.keyId);
   const namespace = session.accountId + ':' + session.identityId;
-  const cacheId = 'index:' + namespace, checkpointId = 'checkpoint:' + namespace;
+  const cacheId = 'index:' + namespace, checkpointId = checkpointCacheId(session);
   let rows = new Map(), revision = 0, ready = false, active, pending;
   const exercises = new Map(), days = new Map(), details = new Map();
   const label = row => row.kind + ':' + row.id;
@@ -135,9 +136,6 @@ export function createStore(api, session, keys, check) {
     const checkpoint = await cache('get', checkpointId);
     const saved = !ready ? await cachedSnapshot() : { revision, rows };
     check();
-    if (checkpoint?.keyId === config.keyId && checkpoint.revision > session.revision && !ready) {
-      throw new Error('サーバーの記録が既知の世代より古いため、表示を停止しました。');
-    }
     const base = saved && saved.revision <= (ready ? Math.max(revision, session.revision) : session.revision) ? saved : null;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -149,7 +147,8 @@ export function createStore(api, session, keys, check) {
           const response = await api('/records?' + params, undefined, foreground && !after);
           check();
           const seenRevision = checkpoint?.keyId === config.keyId ? checkpoint.revision : 0;
-          if (response.keyId !== config.keyId || !Number.isSafeInteger(response.revision) || response.revision < Math.max(seenRevision, since)
+          if (response.revision < seenRevision) throw new Error("サーバーの記録が既知の世代より古いため、表示を停止しました。");
+          if (response.keyId !== config.keyId || !Number.isSafeInteger(response.revision) || response.revision < since
             || (version !== undefined && response.revision !== version) || !Array.isArray(response.rows)) throw invalid();
           version = response.revision;
           for (let start = 0; start < response.rows.length; start += 8) {
