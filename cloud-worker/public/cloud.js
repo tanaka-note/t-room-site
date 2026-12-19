@@ -2,7 +2,7 @@ const API = "/cloud/api";
 const WEB_SINGLE_UPLOAD_MAX_BYTES = 32 * 1024 * 1024;
 const WEB_SINGLE_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const WEB_MOVE_BATCH_SIZE = 20;
-const APP_BUILD_ID = "cloud-d6f4dae8aa15";
+const APP_BUILD_ID = "cloud-a51c59c5e517";
 const DOUBLE_TAP_SEEK_SECONDS = 10;
 const DOUBLE_TAP_SEEK_CONTROLS_HOLD_MS = 900;
 const FLOATING_TOOLBAR_DIRECTION_THRESHOLD = 12;
@@ -5921,6 +5921,7 @@ async function uploadSelectedFolder(event) {
     $("#folder-upload-error").textContent = "";
     state.pendingSafetyUpload = null;
     syncAvailableActions();
+    uploadMessageSignal = null;
     view.beginFolder(selection.directories.length, selection.roots.join("、"));
     await syncTransferWakeLock();
     await waitForInterfacePaint();
@@ -6796,6 +6797,7 @@ async function uploadFiles(files, destinations = null, options = {}) {
   $("#file-input").value = "";
   state.uploading = true;
   state.uploadAbort = new AbortController();
+  uploadMessageSignal = state.uploadAbort.signal;
   const fixedFolderId = state.folderId ? Number(state.folderId) : null;
   const fixedFolderKey = fixedFolderId ? state.crypto.folderKeys.get(fixedFolderId) : null;
   let duplicateSkipped = [...precheckedSkipped];
@@ -7050,7 +7052,7 @@ async function uploadOne(file, index, total, destinationFolderId, destinationFol
     if (signal?.aborted) return;
     const id = init?.id ?? confirmation.id;
     if (deferVideo) {
-      uploadVideoDetailsQueue.push({ session, file, id, encrypted, fastDisplay, containerType });
+      uploadVideoDetailsQueue.push({ session, file, id, encrypted, fastDisplay, containerType, uploadSignal: signal });
       tracker.phase(file, "完了");
       return;
     }
@@ -7193,6 +7195,7 @@ async function saveUploadMediaDetails(id, file, mediaKind, containerType, encryp
 
 const uploadVideoDetailsQueue = [];
 let uploadVideoDetailsController = null;
+let uploadMessageSignal = null;
 
 async function drainUploadVideoDetails() {
   if (uploadVideoDetailsController || state.uploading) return;
@@ -7207,7 +7210,10 @@ async function drainUploadVideoDetails() {
       const saved = await saveUploadMediaDetails(job.id, job.file, "video", job.containerType, job.encrypted, job.fastDisplay,
         thumbnail.then(() => duration), thumbnail, signal);
       if (job.session === state.session && signal.aborted) uploadVideoDetailsQueue.unshift(job);
-      else if (job.session === state.session && !saved) getUploadView().thumbnailWarnings(1, false);
+      else if (job.session === state.session && !saved && job.uploadSignal === uploadMessageSignal) {
+        getUploadView().thumbnailWarnings(1, false);
+        syncUploadMessageActions();
+      }
     } finally {
       uploadVideoDetailsController = null;
     }
@@ -7424,6 +7430,7 @@ function syncUploadMessageActions() {
 
 function dismissUploadMessage() {
   if (state.uploading) return;
+  uploadMessageSignal = null;
   state.pendingSafetyUpload = null;
   getUploadView().dismiss();
   setNotice("");
