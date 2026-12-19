@@ -59,8 +59,8 @@ async function api(path, body, { signal, foreground = true } = {}) {
   return value;
 }
 
-const editor = createEditor(navigation, api, () => {
-  $('app-status').textContent = '学習記録を保存しました。';
+const editor = createEditor(navigation, api, message => {
+  $('app-status').textContent = message;
   void timeline.load({ keep: true });
 });
 const timeline = createTimeline(api, editor.open);

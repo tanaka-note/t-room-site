@@ -29,8 +29,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .shell .quiet, .editor .quiet { border-color: transparent; background: transparent; }
 .shell .primary, .editor .primary, .confirmation .primary { background: var(--accent); color: white; border-color: var(--accent); font-weight: 700; }
 .primary:hover:not(:disabled) { background: var(--accent-dark); }
-.overview { display: grid; grid-template-columns: 1fr 1fr auto; align-items: stretch; gap: 12px; margin-top: 25px; }
+.overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: stretch; gap: 12px; margin-top: 25px; }
 .stat { margin: 0; padding: 15px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.stat-total { background: #e9f3ee; border-color: #b4cfc2; }
 .stat dt { color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
 .stat dd { margin: 0; font-size: clamp(1.25rem, 3.6vw, 1.65rem); font-weight: 700; font-variant-numeric: tabular-nums; }
 .shell .record-button { align-self: center; min-height: 48px; padding-inline: 22px; white-space: nowrap; }
@@ -73,12 +74,15 @@ textarea { resize: vertical; }
 .duration-fields button { flex: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hint { margin: -6px 0 0; color: var(--muted); font-size: .82rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.dialog-actions #delete-record { margin-inline-end: auto; }
+.editor button.danger, .confirmation button.danger { color: #953321; border-color: #d3a397; }
+.editor button.danger:hover, .confirmation button.danger:hover { background: #fff1ed; }
 .editor .close { padding-inline: 9px; font-size: 1.24rem; }
 .editor [role="alert"] { color: #9c3121; margin: 0; }
 @media (max-width: 620px) {
   .shell { width: calc(100% - 24px); padding-top: 20px; }
   .overview { grid-template-columns: 1fr 1fr; margin-top: 18px; }
-  .shell .record-button { grid-column: 1 / -1; }
+  .stat-total, .shell .record-button { grid-column: 1 / -1; }
   .filters { grid-template-columns: 1fr 1fr; }
   .filters > label:first-child { grid-column: 1 / -1; }
   .account { flex-direction: column; gap: 0; align-items: end; }

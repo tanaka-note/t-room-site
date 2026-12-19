@@ -61,21 +61,21 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="theme-color" content="#f4f7f6">
   <title>学習記録</title>
-  <meta name="troom-app-build" content="study-log-f861baf11596">
+  <meta name="troom-app-build" content="study-log-446c0d4886d4">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=study-log-f861baf11596">
-  <link rel="stylesheet" href="./study-log.css?v=study-log-f861baf11596">
-  <link rel="stylesheet" href="./tlain-login.css?v=study-log-f861baf11596">
-  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-f861baf11596">
-  <link rel="stylesheet" href="./date-wheel.css?v=study-log-f861baf11596">
-  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-f861baf11596">
-  <script src="./passkey-client.js?v=study-log-f861baf11596" defer></script>
-  <script src="./tlain-login.js?v=study-log-f861baf11596" defer></script>
-  <script src="./dialog-navigation.js?v=study-log-f861baf11596" defer></script>
-  <script src="./troom-date-picker.js?v=study-log-f861baf11596" defer></script>
-  <script src="./date-wheel.js?v=study-log-f861baf11596" defer></script>
-  <script type="module" src="./study-log.js?v=study-log-f861baf11596"></script>
-  <script src="/assets/pwa-auto-update.js?v=study-log-f861baf11596" defer></script>
+  <meta name="troom-service-worker" content="./sw.js?v=study-log-446c0d4886d4">
+  <link rel="stylesheet" href="./study-log.css?v=study-log-446c0d4886d4">
+  <link rel="stylesheet" href="./tlain-login.css?v=study-log-446c0d4886d4">
+  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-446c0d4886d4">
+  <link rel="stylesheet" href="./date-wheel.css?v=study-log-446c0d4886d4">
+  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-446c0d4886d4">
+  <script src="./passkey-client.js?v=study-log-446c0d4886d4" defer></script>
+  <script src="./tlain-login.js?v=study-log-446c0d4886d4" defer></script>
+  <script src="./dialog-navigation.js?v=study-log-446c0d4886d4" defer></script>
+  <script src="./troom-date-picker.js?v=study-log-446c0d4886d4" defer></script>
+  <script src="./date-wheel.js?v=study-log-446c0d4886d4" defer></script>
+  <script type="module" src="./study-log.js?v=study-log-446c0d4886d4"></script>
+  <script src="/assets/pwa-auto-update.js?v=study-log-446c0d4886d4" defer></script>
 </head>
 <body>
   <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
@@ -98,6 +98,7 @@
       <div class="account"><span id="display-name"></span><button id="logout" class="quiet" type="button">ログアウト</button></div>
     </header>
     <section class="overview" aria-label="学習時間の集計">
+      <dl class="stat stat-total"><dt>累計学習時間</dt><dd id="all-total">—</dd></dl>
       <dl class="stat"><dt>今週の学習時間</dt><dd id="week-total">—</dd></dl>
       <dl class="stat"><dt>今月の学習時間</dt><dd id="month-total">—</dd></dl>
       <button id="new-record" class="primary record-button" type="button"><span aria-hidden="true">＋</span> 記録する</button>
@@ -148,13 +149,23 @@
       <label>学んだポイント<textarea id="record-points" rows="5" maxlength="4000" aria-describedby="points-help"></textarea></label>
       <p id="points-help" class="hint">何が分かった？ どこで迷った？ 次に何を復習する？</p>
       <p id="save-status" role="alert" class="status"></p>
-      <footer class="dialog-actions"><button id="save" class="primary" type="submit">保存する</button></footer>
+      <footer class="dialog-actions"><button id="delete-record" class="danger" type="button" hidden>削除</button><button id="save" class="primary" type="submit">保存する</button></footer>
     </form>
   </dialog>
 
   <dialog id="discard-dialog" class="confirmation" aria-labelledby="discard-title">
     <div><h2 id="discard-title">入力した内容を破棄しますか？</h2>
       <footer class="dialog-actions"><button data-close="discard-dialog" type="button">入力を続ける</button><button id="discard" type="button" class="primary">破棄する</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="delete-dialog" class="confirmation" aria-labelledby="delete-title">
+    <div><h2 id="delete-title">この学習記録を削除しますか？</h2>
+      <p id="delete-status" class="status" role="alert"></p>
+      <footer class="dialog-actions">
+        <button data-close="delete-dialog" type="button" autofocus>キャンセル</button>
+        <button id="delete-confirm" class="danger" type="button">削除する</button>
+      </footer>
     </div>
   </dialog>
 

@@ -88,6 +88,7 @@ export function createTimeline(api, edit) {
         result = await api('/records?' + query, undefined, { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (result.summary) {
+          $('all-total').textContent = durationLabel(result.summary.total);
           $('week-total').textContent = durationLabel(result.summary.week);
           $('month-total').textContent = durationLabel(result.summary.month);
         }
@@ -110,7 +111,7 @@ export function createTimeline(api, edit) {
         const element = root.querySelector(`[data-record-id="${anchor.dataset.recordId}"]`);
         if (element) window.scrollBy(0, element.getBoundingClientRect().top - top);
       }
-      if (focused) root.querySelector(`[data-record-id="${focused}"] button`)?.focus({ preventScroll: true });
+      if (focused) (root.querySelector(`[data-record-id="${focused}"] button`) || $('new-record')).focus({ preventScroll: true });
     } catch (error) {
       if (!controller.signal.aborted) {
         status.textContent = error.message;
@@ -158,7 +159,7 @@ export function createTimeline(api, edit) {
     root.removeAttribute('aria-busy');
     more.hidden = retry.hidden = true;
     status.textContent = '';
-    $('week-total').textContent = $('month-total').textContent = '—';
+    $('all-total').textContent = $('week-total').textContent = $('month-total').textContent = '—';
     buttons();
   }
   return { load, reset, pending: () => Boolean(requested) };

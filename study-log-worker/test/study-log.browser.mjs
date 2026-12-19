@@ -38,6 +38,7 @@ try {
   await page.getByRole('button', { name: 'パスキーでログイン' }).click();
   await page.getByRole('button', { name: '記録する' }).click();
   const editor = page.locator('#editor-dialog');
+  assert.equal(await editor.getByRole('button', { name: '削除', exact: true }).count(), 0);
   await editor.getByRole('button', { name: '学習日をカレンダーから選ぶ' }).click();
   await page.keyboard.press('Escape');
   await editor.locator('#record-date').click();
@@ -83,6 +84,7 @@ try {
   await editor.getByRole('button', { name: '保存する' }).click();
   await page.getByText('当日合計 1時間20分').waitFor();
   assert.equal(await page.locator('#week-total').innerText(), '1時間20分');
+  assert.equal(await page.locator('#all-total').innerText(), '1時間20分');
   await page.locator('#search').fill('納期限');
   await page.waitForResponse(response => response.url().includes('q=%E7%B4%8D%E6%9C%9F%E9%99%90'));
   await page.getByText('延納', { exact: true }).waitFor();
@@ -108,6 +110,19 @@ try {
   await page.reload();
   await page.getByText('確定保険料', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByRole('button', { name: /記録を編集/ }).click();
+  const remove = editor.getByRole('button', { name: '削除', exact: true });
+  const confirm = page.locator('#delete-dialog');
+  await remove.click();
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'hidden' });
+  assert.equal(await editor.isVisible(), true);
+  assert.equal(await page.locator('#all-total').innerText(), '1時間21分');
+  await remove.click();
+  await confirm.getByRole('button', { name: '削除する' }).click();
+  await page.getByText('学習記録を削除しました。').waitFor();
+  await page.getByText('記録はまだありません。').waitFor();
+  assert.equal(await page.locator('#all-total').innerText(), '0分');
   assert.deepEqual(errors, []);
   console.log('Study Log mobile browser: login, date and duration wheels, save, search clear, Back, edit and reload verified.');
 } finally {
