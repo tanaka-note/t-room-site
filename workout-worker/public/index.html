@@ -61,24 +61,24 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff">
 <title>ワークアウト</title>
-<link rel="manifest" href="./manifest.webmanifest?v=workout-47bfb56f6bf2">
+<link rel="manifest" href="./manifest.webmanifest?v=workout-713c4e96e4e9">
 <link rel="icon" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./workout.css?v=workout-47bfb56f6bf2">
-<link rel="stylesheet" href="./date-wheel.css?v=workout-47bfb56f6bf2">
-<link rel="stylesheet" href="./troom-date-picker.css?v=workout-47bfb56f6bf2">
-<link rel="stylesheet" href="./tlain-login.css?v=workout-47bfb56f6bf2">
-<script src="./pwa-install.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./dialog-navigation.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./troom-date-picker.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./passkey-client.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./crypto-vault.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./tlain-login.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./date-wheel.js?v=workout-47bfb56f6bf2" defer></script>
-<script src="./workout.js?v=workout-47bfb56f6bf2" type="module"></script>
-  <meta name="troom-app-build" content="workout-47bfb56f6bf2">
+<link rel="stylesheet" href="./workout.css?v=workout-713c4e96e4e9">
+<link rel="stylesheet" href="./date-wheel.css?v=workout-713c4e96e4e9">
+<link rel="stylesheet" href="./troom-date-picker.css?v=workout-713c4e96e4e9">
+<link rel="stylesheet" href="./tlain-login.css?v=workout-713c4e96e4e9">
+<script src="./pwa-install.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./dialog-navigation.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./troom-date-picker.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./passkey-client.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./crypto-vault.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./tlain-login.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./date-wheel.js?v=workout-713c4e96e4e9" defer></script>
+<script src="./workout.js?v=workout-713c4e96e4e9" type="module"></script>
+  <meta name="troom-app-build" content="workout-713c4e96e4e9">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=workout-47bfb56f6bf2">
+  <meta name="troom-service-worker" content="./sw.js?v=workout-713c4e96e4e9">
 </head>
 <body>
 <main>
@@ -148,9 +148,9 @@
   <div class="fields">
     <label>実施日<span class="date-input-shell"><input id="day-date" readonly inputmode="none" data-date-wheel-mode="date" aria-haspopup="dialog"><button class="date-picker-button" type="button" data-date-picker-target="day-date" data-date-picker-mode="date" aria-label="実施日をカレンダーから選ぶ">▦</button></span></label>
     <label>部位で絞る<select id="day-part"></select></label>
-    <label>種目<select id="day-exercise"></select></label>
+    <div class="day-exercise-field"><span id="day-exercise-label">種目</span><button id="day-exercise" type="button" aria-labelledby="day-exercise-label day-exercise" aria-haspopup="dialog" disabled>種目を選ぶ</button></div>
   </div>
-  <div class="heading"><button id="add-line" type="button">選んだ種目を追加</button><button id="add-inline-exercise" type="button">種目を登録</button></div>
+  <div class="heading"><button id="add-line" type="button">種目の追加</button></div>
   <div id="day-lines"></div>
   <div id="day-conflict" hidden><p role="status">別の端末で更新されました。現在の入力を確認してから保存し直してください。</p><div id="day-saved-lines"></div><button id="accept-current" type="button">現在の入力を使う</button><button id="accept-saved" type="button">保存済みの内容を使う</button></div>
   <p id="day-error" role="alert"></p>
@@ -200,6 +200,6 @@
   <h2 id="confirm-title">確認</h2><p id="confirm-message"></p>
   <div class="heading"><button type="button" data-close="confirm-dialog">キャンセル</button><button id="confirm-action" type="button">破棄する</button></div>
 </div></dialog>
-  <script src="/assets/pwa-auto-update.js?v=workout-47bfb56f6bf2" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=workout-713c4e96e4e9" defer></script>
 </body>
 </html>

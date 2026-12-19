@@ -42,8 +42,14 @@ dialog::backdrop { background: rgb(0 0 0 / .38); }
 .dialog-content { padding: 1rem; }
 .dialog-content > .primary { margin-top: .4rem; }
 dialog .heading { margin-bottom: .5rem; }
+#add-line, #number-done, #save-day { margin-inline-start: auto; }
+#save-day { display: block; }
 .item { margin: .6rem 0; border: 1px solid #ddd; padding: .65rem; border-radius: 12px; }
 .item h3 { margin: 0; }
+.day-exercise-field { display: grid; align-content: start; gap: .3rem; }
+#day-exercise { text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exercise-record { padding-top: .5rem; }
+.exercise-record + .exercise-record { border-top: 1px solid #ddd; }
 .item .fields button { width: 100%; white-space: nowrap; }
 .item .fields > * { flex: 1 1 75px; }
 [role="alert"] { color: #902d29; }
@@ -60,7 +66,7 @@ figcaption { font-variant-numeric: tabular-nums; min-height: 1.5rem; margin-top:
 .number-frame { position: relative; }
 #number-columns { display: flex; gap: 1rem; }
 .number-wheel { flex: 1; height: 220px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; padding-block: 88px; overscroll-behavior: contain; }
-.number-wheel button { display: block; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; scroll-snap-align: center; font-variant-numeric: tabular-nums; }
+.number-wheel button { display: block; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; scroll-snap-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .number-wheel button[aria-selected="true"] { font-weight: 750; }
 .number-highlight { position: absolute; top: 88px; height: 44px; inset-inline: 0; border-block: 1px solid #aab5ac; background: rgb(152 174 160 / .14); pointer-events: none; }
 footer { margin: 1rem 0; }

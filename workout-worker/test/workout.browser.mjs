@@ -44,9 +44,30 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = 'http://127.0.0.1:' + server.address().port + '/workout/';
 const browser = await chromium.launch({ headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   page.setDefaultTimeout(7000);
   const errors = [];
+  async function assertRightAligned(selector) {
+    const rightOffset = await page.locator(selector).evaluate(button => {
+      const content = button.closest('.dialog-content');
+      return content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingInlineEnd)
+        - button.getBoundingClientRect().right;
+    });
+    assert.ok(Math.abs(rightOffset) < 1, selector + ' should align with the right content edge');
+  }
+  const picker = page.locator('#number-dialog');
+  const wheelColumn = picker.locator('.number-wheel');
+  const dumbbell = 'ダンベルプレス（肩・胸）';
+  async function applyOnBackdrop() {
+    await page.touchscreen.tap(5, 5);
+    await picker.waitFor({ state: 'hidden' });
+  }
+  async function chooseExercise(label) {
+    await page.locator('#day-exercise').click();
+    await wheelColumn.getByRole('option', { name: label, exact: true }).click();
+    await applyOnBackdrop();
+    assert.equal(await page.locator('#day-exercise').textContent(), label);
+  }
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
   await page.locator('#login').click();
@@ -55,6 +76,8 @@ try {
   await page.getByRole('button', { name: '種目', exact: true }).click();
   await page.locator('#add-exercise').click();
   assert.deepEqual(errors, []);
+  const partLabels = ['背中', '肩', '胸', '脚', '腹', 'その他'];
+  assert.deepEqual(await page.locator('#exercise-parts label').allTextContents(), partLabels);
   await page.locator('#exercise-name').fill('ダンベルプレス');
   await page.getByRole('checkbox', { name: '胸', exact: true }).check();
   await page.getByRole('checkbox', { name: '肩', exact: true }).check();
@@ -62,12 +85,18 @@ try {
   await page.locator('#exercise-dialog').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'ホーム', exact: true }).click();
   await page.locator('#record-today').click();
+  await page.locator('#day-dialog').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#add-line').textContent(), '種目の追加');
+  assert.equal(await page.locator('#day-dialog').getByRole('button', { name: '種目を登録', exact: true }).count(), 0);
+  await assertRightAligned('#add-line');
+  await assertRightAligned('#save-day');
+  assert.deepEqual(await page.locator('#day-part option').allTextContents(), ['すべて', ...partLabels]);
   await page.getByRole('button', { name: '実施日をカレンダーから選ぶ' }).click();
   await page.locator('#troom-calendar-dialog').waitFor({ state: 'visible' });
   await page.evaluate(() => window.history.back());
   await page.locator('#troom-calendar-dialog').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#day-dialog').isVisible(), true);
-  await page.locator('#day-exercise').selectOption({ index: 1 });
+  await chooseExercise(dumbbell);
   await page.locator('#add-line').click();
   assert.match(await page.locator('[data-field=reps]').textContent(), /12回/);
   assert.match(await page.locator('[data-field=sets]').textContent(), /未入力/);
@@ -86,12 +115,12 @@ try {
   await page.locator('#date-wheel-cancel').click();
   await page.locator('#date-wheel-dialog').waitFor({ state: 'hidden' });
 
-  for (const [field, index, before, after] of [
-    ['weight', 1, '1 kg', '2 kg'], ['weight', 2, '.00', '.01'],
-    ['reps', 1, '12', '13'], ['sets', 1, '1', '2']
+  for (const [field, before, after] of [
+    ['weight', '1 kg', '2 kg'], ['reps', '12', '13'], ['sets', '1', '2']
   ]) {
-    const selector = '#number-columns .number-wheel:nth-child(' + index + ')';
+    const selector = '#number-columns .number-wheel';
     await page.locator('[data-field=' + field + ']').click();
+    assert.equal(await page.locator(selector).count(), 1);
     await expectWheelOption(selector, before);
     await page.locator(selector).hover();
     await page.mouse.wheel(0, 480);
@@ -102,20 +131,29 @@ try {
     await page.locator('#number-dialog').waitFor({ state: 'hidden' });
   }
 
-  async function wheel(field, index, keys) {
+  async function wheel(field, keys, backdrop = false) {
     await page.locator('[data-field=' + field + ']').last().click();
-    const column = page.locator('.number-wheel').nth(index);
+    await assertRightAligned('#number-done');
+    const column = page.locator('.number-wheel');
     await column.focus();
     for (const key of keys) await column.press(key);
-    await page.locator('#number-done').click();
-    await page.locator('#number-dialog').waitFor({ state: 'hidden' });
+    if (backdrop) await applyOnBackdrop();
+    else {
+      await page.locator('#number-done').click();
+      await picker.waitFor({ state: 'hidden' });
+    }
   }
-  await wheel('weight', 0, ['PageDown','PageDown','ArrowDown']);
-  await wheel('sets', 0, ['ArrowDown']);
-  await page.locator('#add-line').click();
-  await wheel('weight', 0, ['PageDown','PageDown','ArrowDown']);
-  await wheel('reps', 0, ['ArrowUp','ArrowUp']);
-  await wheel('sets', 0, []);
+  await wheel('weight', ['PageDown','PageDown','ArrowDown'], true);
+  assert.equal(await page.locator('[data-field=weight]').textContent(), '12 kg');
+  await wheel('sets', ['ArrowDown'], true);
+  assert.equal(await page.locator('[data-field=sets]').textContent(), '2セット');
+  await page.getByRole('button', { name: '記録を追加', exact: true }).click();
+  assert.equal(await page.locator('#day-lines .item').count(), 1);
+  assert.equal(await page.locator('#day-lines .exercise-record').count(), 2);
+  await wheel('weight', ['ArrowUp'], true);
+  await wheel('reps', ['ArrowUp','ArrowUp'], true);
+  assert.equal(await page.locator('[data-field=reps]').last().textContent(), '10回');
+  await wheel('sets', []);
   await page.locator('#save-day').click();
   await page.locator('#day-dialog').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#all-count').textContent(), '1日');
@@ -136,22 +174,28 @@ try {
   assert.match(await page.locator('#graphs').textContent(), /34回/);
   await page.getByRole('button', { name: 'ホーム', exact: true }).click();
   await page.locator('#record-today').click();
-  await page.locator('#day-exercise').selectOption({ index: 1 });
-  await page.locator('#add-line').click();
-  assert.match(await page.locator('[data-field=weight]').last().textContent(), /12 kg.*過去最高/);
+  await page.locator('#day-dialog').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#day-lines .item').count(), 1);
+  assert.equal(await page.locator('#day-lines .exercise-record').count(), 2);
+  await page.getByRole('button', { name: '記録を追加', exact: true }).click();
+  assert.equal(await page.locator('[data-field=weight]').last().textContent(), '11 kg');
   await page.locator('[data-field=sets]').last().click();
   await page.keyboard.press('Escape');
   await page.locator('#number-dialog').waitFor({ state: 'hidden' });
   assert.match(await page.locator('[data-field=sets]').last().textContent(), /未入力/);
   assert.equal(await page.evaluate(() => document.dispatchEvent(new Event('troom:before-auto-update', { cancelable: true }))), false);
-  const pendingLines = await page.locator('#day-lines .item').count();
-  await page.locator('#day-lines .item').last().getByRole('button', { name: '削除', exact: true }).click();
+  const pendingLines = await page.locator('#day-lines .exercise-record').count();
+  await page.locator('#day-lines .exercise-record').last().getByRole('button', { name: '削除', exact: true }).click();
   assert.equal(await page.locator('#confirm-message').textContent(), 'この記録を削除しますか？ 保存すると集計に反映されます。');
   assert.equal(await page.locator('#confirm-action').textContent(), '記録を削除');
   await page.locator('[data-close=confirm-dialog]').click();
   await page.locator('#confirm-dialog').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#day-lines .item').count(), pendingLines);
-  await page.locator('#add-inline-exercise').click();
+  assert.equal(await page.locator('#day-lines .exercise-record').count(), pendingLines);
+  await page.locator('[data-close=day-dialog]').click();
+  await page.locator('#confirm-action').click();
+  await page.locator('#day-dialog').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '種目', exact: true }).click();
+  await page.locator('#add-exercise').click();
   await page.locator('#exercise-name').fill('保存しない種目');
   await page.locator('[data-close=exercise-dialog]').click();
   await page.locator('[data-close=confirm-dialog]').click();
@@ -160,12 +204,6 @@ try {
   await page.locator('[data-close=exercise-dialog]').click();
   await page.locator('#confirm-action').click();
   await page.locator('#exercise-dialog').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#day-dialog').isVisible(), true);
-  assert.equal(await page.locator('#day-lines .item').count(), pendingLines);
-  assert.match(await page.locator('[data-field=sets]').last().textContent(), /未入力/);
-  await page.locator('[data-close=day-dialog]').click();
-  await page.locator('#confirm-action').click();
-  await page.locator('#day-dialog').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const received = [];
   page.on('request', request => { if (request.url().includes('/api/')) received.push(request.url()); });
@@ -173,6 +211,60 @@ try {
   await page.waitForFunction(() => document.querySelector('#all-count').textContent === '1日');
   assert.ok(received.some(value => value.includes('/records?since=2')));
   assert.ok(!received.some(value => value.includes('/passkey/keys')));
+  await page.getByRole('button', { name: '種目', exact: true }).click();
+  for (const [name, part] of [['Zショルダープレス', '肩'], ['ワンハンドロー', '背中'], ['Aサイドレイズ', '肩']]) {
+    await page.locator('#add-exercise').click();
+    await page.locator('#exercise-name').fill(name);
+    await page.getByRole('checkbox', { name: part, exact: true }).check();
+    await page.locator('#exercise-form button[type=submit]').click();
+    await page.locator('#exercise-dialog').waitFor({ state: 'hidden' });
+  }
+  await page.getByRole('button', { name: /^Zショルダープレス/ }).click();
+  await page.locator('#exercise-name').fill('Zショルダープレス改');
+  await page.locator('#exercise-form button[type=submit]').click();
+  await page.locator('#exercise-dialog').waitFor({ state: 'hidden' });
+  await page.reload();
+  await page.locator('#record-today').click();
+  async function expectExercises(labels) {
+    await page.locator('#day-exercise').click();
+    assert.deepEqual(await wheelColumn.getByRole('option').allTextContents(), labels);
+    await page.locator('[data-close=number-dialog]').click();
+    await picker.waitFor({ state: 'hidden' });
+  }
+  const row = 'ワンハンドロー（背中）', press = 'Zショルダープレス改（肩）', raise = 'Aサイドレイズ（肩）';
+  await expectExercises([row, dumbbell, press, raise]);
+  await page.locator('#day-part').selectOption('shoulders');
+  await expectExercises([dumbbell, press, raise]);
+  await page.locator('#day-part').selectOption('chest');
+  await expectExercises([dumbbell]);
+  await page.locator('#day-part').selectOption('');
+  await chooseExercise(row);
+  await page.locator('#add-line').click();
+
+  await page.locator('#day-exercise').click();
+  await expectWheelOption('#number-columns .number-wheel', row);
+  await wheelColumn.hover();
+  await page.mouse.wheel(0, 480);
+  await expectWheelOption('#number-columns .number-wheel', dumbbell);
+  await page.evaluate(() => history.back());
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#day-exercise').textContent(), row);
+
+  await page.locator('#day-exercise').click();
+  await expectWheelOption('#number-columns .number-wheel', row);
+  await wheelColumn.hover();
+  await page.mouse.wheel(0, 480);
+  await expectWheelOption('#number-columns .number-wheel', dumbbell);
+  await applyOnBackdrop();
+  assert.equal(await page.locator('#day-exercise').textContent(), dumbbell);
+  await page.locator('#add-line').click();
+  assert.deepEqual(await page.locator('#day-lines h3').allTextContents(), ['ダンベルプレス', 'ワンハンドロー']);
+
+  const dumbbellCard = page.locator('#day-lines .item').first();
+  await dumbbellCard.getByRole('button', { name: '記録を追加', exact: true }).click();
+  assert.equal(await dumbbellCard.locator('.exercise-record').count(), 3);
+  assert.equal(await dumbbellCard.locator('[data-field=sets]').last().evaluate(el => el === document.activeElement), true);
+
   state.revoke();
   await page.reload();
   await page.locator('#login').waitFor({ state: 'visible' });

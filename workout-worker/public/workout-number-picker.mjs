@@ -5,7 +5,7 @@ export const numberLabels = Object.freeze({ weight: '重量', reps: '回数', se
 
 const optionHeight = 44;
 
-function numericColumn({ label, minimum, maximum, initial, display }) {
+function wheelColumn({ label, minimum, maximum, initial, display }) {
   const column = node('div', null, 'number-wheel');
   column.tabIndex = 0;
   column.setAttribute('role', 'listbox');
@@ -14,7 +14,9 @@ function numericColumn({ label, minimum, maximum, initial, display }) {
   const value = () => clamp(minimum + Math.round(column.scrollTop / optionHeight));
   const select = () => {
     const active = column.children[value() - minimum];
-    column.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
+    const previous = column.querySelector('[aria-selected="true"]');
+    if (previous === active) return;
+    previous?.setAttribute('aria-selected', 'false');
     active?.setAttribute('aria-selected', 'true');
     if (active) column.setAttribute('aria-activedescendant', active.id);
   };
@@ -54,7 +56,7 @@ function numericColumn({ label, minimum, maximum, initial, display }) {
   return { column, value, initialize: () => scroll(initial) };
 }
 
-export function createNumberPicker(navigation) {
+export function createWorkoutPicker(navigation) {
   let active;
 
   function reset() {
@@ -62,43 +64,50 @@ export function createNumberPicker(navigation) {
     $('number-columns').replaceChildren();
   }
 
-  function open(field, initialValue, onSelect) {
+  function open(label, options, onSelect, allowNoWeight = false) {
     if (active) return;
-    const weight = field === 'weight';
-    const columns = weight ? [
-      numericColumn({ label: 'kg', minimum: 0, maximum: limits.kg, initial: Math.floor((initialValue ?? 100) / 100), display: value => value + ' kg' }),
-      numericColumn({ label: '小数', minimum: 0, maximum: 99, initial: (initialValue ?? 0) % 100, display: value => '.' + String(value).padStart(2, '0') })
-    ] : [numericColumn({ label: numberLabels[field], minimum: 1, maximum: limits[field], initial: initialValue ?? 1, display: String })];
-    const selection = { field, columns, onSelect };
-    active = selection;
-    $('number-title').textContent = numberLabels[field] + 'を選ぶ';
-    $('no-weight').hidden = !weight;
-    $('number-columns').replaceChildren(...columns.map(item => item.column));
+    const picker = wheelColumn({ label, ...options });
+    active = { picker, onSelect };
+    $('number-title').textContent = label + 'を選ぶ';
+    $('no-weight').hidden = !allowNoWeight;
+    $('number-columns').replaceChildren(picker.column);
     if (!navigation.open('number-dialog')) {
       reset();
       return;
     }
-    requestAnimationFrame(() => {
-      if (active !== selection) return;
-      columns.forEach(item => item.initialize());
-      columns[0].column.focus({ preventScroll: true });
-    });
+    picker.initialize();
+    picker.column.focus({ preventScroll: true });
+  }
+
+  function openNumber(field, initialValue, onSelect) {
+    const weight = field === 'weight';
+    open(numberLabels[field], {
+      minimum: 1,
+      maximum: weight ? limits.kg : limits[field],
+      initial: weight ? Math.round((initialValue ?? 100) / 100) : initialValue ?? 1,
+      display: weight ? value => value + ' kg' : String
+    }, value => onSelect(value !== null && weight ? value * 100 : value), weight);
+  }
+
+  function openExercise(choices, selectedId, onSelect) {
+    if (!choices.length) return;
+    open('種目', {
+      minimum: 0,
+      maximum: choices.length - 1,
+      initial: Math.max(0, choices.findIndex(item => item.id === selectedId)),
+      display: index => choices[index].label
+    }, index => onSelect(choices[index]));
   }
 
   async function select(withoutWeight = false) {
     if (!active) return;
-    const { field, columns, onSelect } = active;
-    const [whole, fraction] = columns;
-    const value = withoutWeight ? null : field === 'weight' ? whole.value() * 100 + fraction.value() : whole.value();
-    if (field === 'weight' && value === 0) {
-      $('number-title').textContent = '0より大きい重量か「重量なし」を選んでください';
-      return;
-    }
+    const { picker, onSelect } = active;
+    const value = withoutWeight ? null : picker.value();
     if (await navigation.close('number-dialog')) onSelect(value);
   }
 
-  navigation.register('number-dialog', { onClose: reset });
+  navigation.register('number-dialog', { backdrop: () => select(), onClose: reset });
   $('number-done').onclick = () => select();
   $('no-weight').onclick = () => select(true);
-  return { open, reset };
+  return { openNumber, openExercise, reset };
 }

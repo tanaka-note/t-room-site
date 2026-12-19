@@ -9,9 +9,30 @@ import { restoreIsolated } from '../../backup-worker/tools/restore-isolated.mjs'
 import { prepareKeys, scope } from '../public/record-crypto.mjs';
 import { createStore } from '../public/store.mjs';
 import { encryptRow, decryptRow } from '../public/household-crypto.mjs';
-import { dateValid, previous, statistics, summarize } from '../public/domain.mjs';
+import { dateValid, exerciseValid, history, partNames, previous, sortedExercises, statistics, summarize } from '../public/domain.mjs';
 import { assertSchema } from '../../backup-worker/src/schema-guard.js';
 import { scheduledBackupServices } from '../../backup-worker/src/dispatch.js';
+
+test('exercise groups honor body-part priority, append new exercises and retain older arms records', () => {
+  const exercise = (name, parts, registeredRevision) => ({
+    id: crypto.randomUUID(), name, parts, archived: false, registeredRevision
+  });
+  const shoulders = exercise('Z', ['shoulders']);
+  const multi = exercise('A', ['chest', 'shoulders'], 5);
+  const chest = exercise('B', ['chest'], 2);
+  const back = exercise('C', ['back'], 8);
+  const arms = exercise('D', ['arms', 'other']);
+  const exercises = new Map([chest, arms, multi, back, shoulders].map(item => [item.id, item]));
+  assert.ok([...exercises.values()].every(exerciseValid));
+  assert.deepEqual(sortedExercises(exercises), [back, shoulders, multi, chest, arms]);
+  assert.deepEqual(sortedExercises(exercises, 'chest'), [chest, multi]);
+  assert.deepEqual(sortedExercises(exercises, 'other'), [arms]);
+  assert.equal(partNames(['core', 'arms', 'other', 'back']), '背中・腹・その他');
+  const day = summarize({ id: '2026-12-01', lines: [{ exerciseId: arms.id, parts: arms.parts, weight: null, reps: 12, sets: 1 }] });
+  const days = new Map([[day.id, day]]);
+  assert.deepEqual(history(days, '', 'other'), [day]);
+  assert.equal(statistics(days, '').parts.get('other'), 1);
+});
 
 const target = new URL('../../security-worker/migrations/', import.meta.url);
 const migration = '0035_workout_service.sql';
