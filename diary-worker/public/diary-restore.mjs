@@ -2709,6 +2709,45 @@ async function verifyEncryptedDiaryRow(table3, row, directory) {
 
 // backup-worker/src/registry.js
 var SERVICES = {
+  "study-log": {
+    "label": "\u5B66\u7FD2\u8A18\u9332",
+    "binding": "STUDY_LOG_DB",
+    "database": "study-log-db",
+    "migration": "0001_study_log.sql",
+    "tables": [
+      {
+        "name": "study_log_accounts",
+        "columns": [
+          "id",
+          "display_name",
+          "role",
+          "is_active",
+          "session_version"
+        ],
+        "sourceColumns": "id,display_name,role,is_active,session_version"
+      },
+      {
+        "name": "study_log_records",
+        "columns": [
+          "id",
+          "study_date",
+          "duration_minutes",
+          "subject",
+          "study_scope",
+          "points",
+          "search_text",
+          "created_at",
+          "revision",
+          "last_operation_id"
+        ],
+        "sourceColumns": "id,study_date,duration_minutes,subject,study_scope,points,search_text,created_at,revision,last_operation_id"
+      }
+    ],
+    "knownTables": [
+      "study_log_accounts",
+      "study_log_records"
+    ]
+  },
   "workout": {
     "label": "\u30EF\u30FC\u30AF\u30A2\u30A6\u30C8",
     "binding": "WORKOUT_DB",
@@ -3871,6 +3910,7 @@ function billingEncryptedSpec(spec) {
 
 // backup-worker/src/schema-guard.js
 var EXPECTED = {
+  "study-log": "5738cfefa03c8a8137e9089627b18202886d558a724f9d1dbd34443a107f07a0",
   "workout": "0cd52ddd54a96066e9fd97d26fc02507937eba337b7bde7bea8eb1be5f934900",
   "portfolio": "0f996aabee4cfcdec8a1ee2f5d5429b170727d19eba88351ec82577bdedc939a",
   "household": "2f7780c5512b5b1fbd610fc9860e4417832050d941773542871189032bfca10f",
@@ -3935,6 +3975,7 @@ async function assertSchema(service, rows2) {
   const schema = rows2.filter((r) => r.tbl_name !== "d1_migrations").map((r) => [r.type, r.name, r.tbl_name, r.sql.replace(/\r\n?/g, "\n")]);
   const fingerprint2 = await digest(new TextEncoder().encode(JSON.stringify(schema)));
   if (service === "security" && fingerprint2 === "001b189dc566cc705fc6485ff24e46fdc46830a83848c29f2414350bf7cb6afb") return;
+  if (service === "security" && fingerprint2 === "f458c0cb51db0bde0ffd79e588578b43a031b3d3da5548c23df29b6b6396f61f") return;
   if (!reviewedSchemaMatches(service, EXPECTED[service], fingerprint2)) throw new Error("SchemaReviewRequired");
 }
 var ENCRYPTED_FRAGMENTS = { diary: "609160b000a7bfe17c02101a3e18fc941890bc46058edadc3256d064c2ee639c", security: "fba11d54f4e7ffbabff26541b688517007da622dbf4c3c75fed5c05b6802247e" };

@@ -5,6 +5,7 @@
 ## 対象と保持
 
 - 専用Worker `t-room-backup` の `D1BackupWorkflow` が本番9 D1を定期保存する。Portfolio / Cloud / Security / Billing / Payments / Inventory / Calendar / Householdは03:40 JSTのCron、日記D1は既存の03:25 JSTから、DBごとに独立したWorkflowを起動する。開始は30秒ずつずらす。Calendarのローカル利用は対象外。
+- 学習記録は同じ03:40 JSTの定期バックアップに含める。専用D1の学習記録とアカウント状態を日次30・月次12世代で保存し、隔離復元ではアカウントを無効化する。初回の順序は[学習記録の運用手順](../study-log-worker/README.md#初回公開とバックアップ)に従う。
 - Portfolio（資産運用報告）は他サービスD1と同じ `40 18 * * *`（毎日03:40 JST）のscheduled呼び出しで起動する。独立したCronは追加しない。`portfolio-db` のアカウント状態、報告設定とrevision、日付別評価額・更新時刻・銘柄内訳、訂正前後の履歴・保存IDを全て対象にする。保存先は既存の非公開R2の `d1/portfolio/v3/daily/` と `monthly/`、保持は日次30・月次12世代。手動JSON出力・旧静的ページとは独立し、動的ページの更新が対象になる。Backup-dataには「資産運用報告」として保存世代・成否を表示する。新規のSecretやパスキーは収集せず、新旧両形式の隔離復元では両アカウントを無効化しsession versionを進める。
 - Householdの端末側暗号化対応後は、家計の暗号文と `household_crypto_config/vaults/grants` の暗号化済み鍵情報を同じD1 snapshotへ保存する。復号鍵・PRFは取得しない。鍵IDと復旧用envelopeを保持し、Securityの別時点の保存に家計鍵の正本を依存させない。0006の旧平文v2/v3バックアップは旧schemaで隔離復元し、内容照合後に0007を適用する。暗号文の保存成功と、管理者の端末で復旧鍵を解除して実際に復号できることは別に検証する。移行中・過去世代の平文残存と公開手順は[家計簿README](../household-worker/README.md#移行公開手順)に従う。
 - Householdは専用D1のアカウント状態・現行世代/revision・家計record（保持中の旧世代を含む）・再送履歴を保存し、Backup-dataへ「家計簿」として表示する。手動JSON出力とは別の定期保存。Secret・Cookie・パスキーは収集せず、隔離復元ではアカウントを無効化してsession versionを進める。通常保存は公式exportをストリーム処理するため、旧方式の合計10,000行・行JSON 8MiB制約には依存しない。

@@ -57,9 +57,14 @@ test('every scheduled service plus Diary has a Workflow DB ID and correctly scop
   const workoutId=workout.d1_databases.find(d=>d.binding==='DB')?.database_id;
   assert.match(workoutId,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
   assert.equal(backup.vars.WORKOUT_DATABASE_ID,workoutId);
+  const study = JSON.parse(readFileSync(new URL('../../study-log-worker/wrangler.jsonc',import.meta.url)));
+  const studyId = study.d1_databases.find(d => d.binding === 'DB')?.database_id;
+  assert.match(studyId, /^[a-f0-9-]{36}$/);
+  assert.equal(backup.vars.STUDY_LOG_DATABASE_ID, studyId);
   for (const [service, id] of Object.entries(DATABASES)) {
     const actual = backup.d1_databases.find(d => d.binding === exportSpec(service).binding)?.database_id;
     if (service==='workout') assert.equal(actual,workoutId);
+    else if (service==='study-log') assert.equal(actual, studyId);
     else assert.equal(actual, ['ai', 'downloader'].includes(service) ? undefined : id);
   }
   assert.ok(!backup.r2_buckets.some(b=>b.bucket_name==='t-room-cloud-private'));

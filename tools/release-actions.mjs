@@ -12,15 +12,20 @@ export const workerName = target => {
   return `t-room-${target}`;
 };
 export function workoutLaunchRequiresOrderedRelease({ event, ref, base, head }) {
+  return addsSecurityMigration({ event, ref, base, head }, '0035_workout_service.sql');
+}
+export function studyLogLaunchRequiresOrderedRelease(context) {
+  return addsSecurityMigration(context, '0036_study_log_service.sql');
+}
+function addsSecurityMigration({ event, ref, base, head }, file) {
   if (event !== 'push' || ref !== 'refs/heads/main') return false;
-  // The initial Workout rollout publishes the Backup Worker before its dependent changes.
-  const migration = 'security-worker/migrations/0035_workout_service.sql';
+  const migration = 'security-worker/migrations/' + file;
   const args = /^0+$/.test(base)
     ? ['ls-tree', '--name-only', head, '--', migration]
     : ['diff', '--name-only', '--diff-filter=A', base, head, '--', migration];
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim() === migration;
 }
-export function productionPlan(selected, { event, ref, requested = 'none', enabled = false, workoutLaunch = false }) {
+export function productionPlan(selected, { event, ref, requested = 'none', enabled = false, workoutLaunch = false, studyLogLaunch = false }) {
   if (ref !== 'refs/heads/main' || !enabled) return [];
   if (event === 'workflow_dispatch') {
     if (requested === 'none') return [];
@@ -28,7 +33,7 @@ export function productionPlan(selected, { event, ref, requested = 'none', enabl
     return [requested];
   }
   return event === 'push'
-    ? productionTargets.filter(t => selected.includes(t) && !(workoutLaunch && ['site', 'security', 'diary', 'billing'].includes(t)))
+    ? productionTargets.filter(t => selected.includes(t) && !((workoutLaunch || studyLogLaunch) && ['site', 'security', 'diary', 'billing'].includes(t)))
     : [];
 }
 export function manualVerification(target) {

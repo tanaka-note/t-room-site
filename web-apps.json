@@ -805,6 +805,87 @@
       "deployCommand": "pnpm exec wrangler deploy"
     },
     {
+      "id": "study-log",
+      "name": "学習記録",
+      "publicUrls": [
+        "https://tanaka-note.com/study-log/"
+      ],
+      "entrypoints": [
+        "study-log-worker/public/index.html"
+      ],
+      "buildRoots": [
+        "study-log-worker/public"
+      ],
+      "buildFiles": [
+        "study-log-worker/src/index.js",
+        "study-log-worker/src/session.js",
+        "study-log-worker/src/http.js",
+        "study-log-worker/src/records.js",
+        "assets/passkey-rolling.mjs",
+        "assets/session-policy.mjs",
+        "assets/session-secret.mjs",
+        "assets/security-audit-worker.js",
+        "tools/shared/tlain-login.css",
+        "tools/shared/tlain-login.js",
+        "security-worker/public/passkey-client.js",
+        "diary-worker/public/dialog-navigation.js",
+        "payments-worker/public/troom-date-picker.js",
+        "payments-worker/public/troom-date-picker.css",
+        "payments-worker/public/date-wheel.js",
+        "payments-worker/public/date-wheel.css"
+      ],
+      "assetCopies": [
+        {
+          "source": "tools/shared/tlain-login.css",
+          "copy": "study-log-worker/public/tlain-login.css"
+        },
+        {
+          "source": "tools/shared/tlain-login.js",
+          "copy": "study-log-worker/public/tlain-login.js"
+        },
+        {
+          "source": "security-worker/public/passkey-client.js",
+          "copy": "study-log-worker/public/passkey-client.js"
+        },
+        {
+          "source": "diary-worker/public/dialog-navigation.js",
+          "copy": "study-log-worker/public/dialog-navigation.js"
+        },
+        {
+          "source": "payments-worker/public/troom-date-picker.js",
+          "copy": "study-log-worker/public/troom-date-picker.js"
+        },
+        {
+          "source": "payments-worker/public/troom-date-picker.css",
+          "copy": "study-log-worker/public/troom-date-picker.css"
+        },
+        {
+          "source": "payments-worker/public/date-wheel.js",
+          "copy": "study-log-worker/public/date-wheel.js"
+        },
+        {
+          "source": "payments-worker/public/date-wheel.css",
+          "copy": "study-log-worker/public/date-wheel.css"
+        }
+      ],
+      "buildConstants": [
+        "study-log-worker/public/build.js"
+      ],
+      "buildMode": "content-hash",
+      "serviceWorker": "study-log-worker/public/sw.js",
+      "serviceWorkerUrl": "./sw.js",
+      "serviceWorkerBuildConstant": "APP_BUILD_ID",
+      "cachePrefix": "t-room-study-log-",
+      "cacheNameConstant": "CACHE_NAME",
+      "precacheConstant": "STATIC_ASSETS",
+      "precacheMode": "html",
+      "manifest": null,
+      "twa": null,
+      "deployTarget": "t-room-study-log",
+      "deployCwd": "study-log-worker",
+      "deployCommand": "pnpm exec wrangler deploy"
+    },
+    {
       "id": "portfolio",
       "name": "資産運用報告（編集対応）",
       "publicUrls": [

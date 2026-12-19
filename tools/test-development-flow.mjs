@@ -76,7 +76,7 @@ test('Cloud edits do not select Android, Downloader or unrelated services', () =
   assert.deepEqual(affected(['cloud-worker/tests/manual-thumbnail-api.mjs']), ['cloud']);
 });
 test('shared authentication, PRF and SW changes include consumers', () => {
-  assert.deepEqual(affected(['assets/session-secret.mjs']), ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio', 'workout', 'auth']);
+  assert.deepEqual(affected(['assets/session-secret.mjs']), ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio', 'workout', 'study-log', 'auth']);
   const auth = affected(['assets/session-policy.mjs']);
   for (const t of ['cloud', 'diary', 'billing', 'workout', 'auth']) assert.ok(auth.includes(t), t);
   assert.ok(affected(['security-worker/src/index.js']).includes('auth'));
@@ -219,7 +219,7 @@ test('CI automatically checks development pushes and never supersedes main push 
   assert.match(workflow, /const context=\{event:process\.env\.VERIFY_EVENT,ref:process\.env\.VERIFY_REF,base:process\.env\.BASE_SHA,head:process\.env\.HEAD_SHA\}/);
   assert.match(workflow, /ciPlan\(context\)/);
   assert.match(workflow, /const workoutLaunch=workoutLaunchRequiresOrderedRelease\(context\)/);
-  assert.match(workflow, /productionPlan\(selected,\{[^\n]+workoutLaunch\}\)/);
+  assert.match(workflow, /productionPlan\(selected,\{[^\n]+workoutLaunch,studyLogLaunch\}\)/);
 });
 test('profiles only reference existing scripts/tests and no production mutations', () => {
   for (const target of targets) for (const c of commands(target)) {

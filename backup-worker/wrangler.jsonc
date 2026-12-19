@@ -60,6 +60,11 @@
       "binding": "WORKOUT_DB",
       "database_name": "workout-db",
       "database_id": "ac665473-5ec5-434e-a1f6-6d19d0a45833"
+    },
+    {
+      "binding": "STUDY_LOG_DB",
+      "database_name": "study-log-db",
+      "database_id": "d46d6f39-f5a8-4aed-9804-a21e06764e09"
     }
   ],
   "r2_buckets": [
@@ -93,7 +98,8 @@
   },
   "vars": {
     "D1_EXPORT_ACCOUNT_ID": "277e86de986181599ce0db2b3ca1f186",
-    "WORKOUT_DATABASE_ID": "ac665473-5ec5-434e-a1f6-6d19d0a45833"
+    "WORKOUT_DATABASE_ID": "ac665473-5ec5-434e-a1f6-6d19d0a45833",
+    "STUDY_LOG_DATABASE_ID": "d46d6f39-f5a8-4aed-9804-a21e06764e09"
   },
   "workflows": [
     {

@@ -32,7 +32,8 @@
     { "binding": "HOUSEHOLD_AUTH", "service": "t-room-household", "entrypoint": "SecurityIntegration" },
     { "binding": "CALENDAR_AUTH", "service": "t-room-calendar", "entrypoint": "SecurityIntegration" },
     { "binding": "PORTFOLIO_AUTH", "service": "t-room-portfolio", "entrypoint": "SecurityIntegration" },
-    { "binding": "WORKOUT_AUTH", "service": "t-room-workout", "entrypoint": "SecurityIntegration" }
+    { "binding": "WORKOUT_AUTH", "service": "t-room-workout", "entrypoint": "SecurityIntegration" },
+    { "binding": "STUDY_LOG_AUTH", "service": "t-room-study-log", "entrypoint": "SecurityIntegration" }
   ],
   "queues": {
     "consumers": [

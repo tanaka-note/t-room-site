@@ -1,5 +1,44 @@
 // Explicit durable-data allowlist. Schema drift fails closed until reviewed.
 export const SERVICES = {
+  "study-log": {
+    "label": "学習記録",
+    "binding": "STUDY_LOG_DB",
+    "database": "study-log-db",
+    "migration": "0001_study_log.sql",
+    "tables": [
+      {
+        "name": "study_log_accounts",
+        "columns": [
+          "id",
+          "display_name",
+          "role",
+          "is_active",
+          "session_version"
+        ],
+        "sourceColumns": "id,display_name,role,is_active,session_version"
+      },
+      {
+        "name": "study_log_records",
+        "columns": [
+          "id",
+          "study_date",
+          "duration_minutes",
+          "subject",
+          "study_scope",
+          "points",
+          "search_text",
+          "created_at",
+          "revision",
+          "last_operation_id"
+        ],
+        "sourceColumns": "id,study_date,duration_minutes,subject,study_scope,points,search_text,created_at,revision,last_operation_id"
+      }
+    ],
+    "knownTables": [
+      "study_log_accounts",
+      "study_log_records"
+    ]
+  },
   "workout": {
     "label": "ワークアウト",
     "binding": "WORKOUT_DB",

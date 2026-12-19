@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "t-room-study-log",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-14",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "tanaka-note.com/study-log", "zone_name": "tanaka-note.com" },
+    { "pattern": "tanaka-note.com/study-log/*", "zone_name": "tanaka-note.com" }
+  ],
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "study-log-db", "database_id": "d46d6f39-f5a8-4aed-9804-a21e06764e09", "migrations_dir": "migrations" }
+  ],
+  "services": [{ "binding": "SECURITY", "service": "t-room-security" }],
+  "queues": { "producers": [{ "binding": "SECURITY_AUDIT", "queue": "t-room-security-audit" }] },
+  "vars": { "SESSION_VERSION": "1", "PASSKEY_ENABLED": "true" },
+  "observability": { "enabled": false }
+}
