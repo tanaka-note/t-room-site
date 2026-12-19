@@ -53,11 +53,17 @@ test('SQL tokenizer preserves quote/comment delimiters, UTF8, NUL and rows acros
 test('every scheduled service plus Diary has a Workflow DB ID and correctly scoped bindings, retaining the original schedules',()=>{
   const backup=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url)));
   assert.deepEqual(Object.keys(DATABASES).sort(),[...Object.keys(SERVICES),'diary'].sort());
+  const workout=JSON.parse(readFileSync(new URL('../../workout-worker/wrangler.jsonc',import.meta.url)));
+  const workoutId=workout.d1_databases.find(d=>d.binding==='DB')?.database_id;
+  assert.match(workoutId,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.equal(backup.vars.WORKOUT_DATABASE_ID,workoutId);
   for (const [service, id] of Object.entries(DATABASES)) {
     const actual = backup.d1_databases.find(d => d.binding === exportSpec(service).binding)?.database_id;
-    assert.equal(actual, ['ai', 'downloader', 'workout'].includes(service) ? undefined : id);
+    if (service==='workout') assert.equal(actual,workoutId);
+    else assert.equal(actual, ['ai', 'downloader'].includes(service) ? undefined : id);
   }
   assert.ok(!backup.r2_buckets.some(b=>b.bucket_name==='t-room-cloud-private'));
+  assert.deepEqual(backup.triggers.crons,['40 18 * * *']);
   const diary=JSON.parse(readFileSync(new URL('../../diary-worker/wrangler.jsonc',import.meta.url)));
   // Photo backup retirement left only the independent 03:25 JST D1 schedule.
   assert.deepEqual(diary.triggers.crons,['25 18 * * *']);
