@@ -46,7 +46,7 @@ test('same-day records are distinct, searchable, summed, and edited without dupl
   const matches = await (await client.request('/records?' + query)).json();
   assert.equal(matches.records.length, 1);
   assert.equal(matches.records[0].dayTotal, 90);
-  assert.deepEqual(matches.summary, { week: 90, month: 90 });
+  assert.deepEqual(matches.summary, { week: 90, month: 90, total: 90 });
   const edit = { ...original, operation: crypto.randomUUID(), revision: record.revision, minutes: 60 };
   assert.equal((await client.request('/records', edit)).status, 200);
   assert.equal((await client.request('/records', edit)).status, 200);
@@ -56,7 +56,7 @@ test('same-day records are distinct, searchable, summed, and edited without dupl
   assert.equal((await client.request('/records', newRecord({ subject: 'another_exam' }))).status, 400);
   const list = await (await client.request('/records')).json();
   assert.equal(list.records.length, 2);
-  assert.deepEqual(list.summary, { week: 70, month: 70 });
+  assert.deepEqual(list.summary, { week: 70, month: 70, total: 70 });
 });
 
 test('pagination traverses equally dated records and calendar boundaries use Japan time', async t => {
@@ -97,4 +97,26 @@ test('Security migration preserves links and authorization metadata with enforce
   assert.throws(() => db.exec("UPDATE security_service_links SET identity_id='other' WHERE service='study-log'"), /study-log owner required/);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   await assertSchema('security', db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name").all());
+});
+
+test('all-time total includes earlier records and a confirmed revision-checked deletion updates every total', async t => {
+  const client = fixture();
+  t.after(client.close);
+  const old = newRecord({ date: '2024-01-01', minutes: 45 });
+  assert.equal((await client.request('/records/delete', { id: old.id, revision: 1 })).status, 401);
+  await client.login();
+  const current = newRecord({ minutes: 80 });
+  for (const record of [old, current]) assert.equal((await client.request('/records', record)).status, 200);
+  const filtered = await (await client.request('/records?' + new URLSearchParams({ date: current.date }))).json();
+  assert.equal(filtered.records.length, 1);
+  assert.deepEqual(filtered.summary, { week: 80, month: 80, total: 125 });
+  const deletion = { id: current.id, revision: 1 };
+  assert.equal((await client.request('/records/delete', { ...deletion, revision: 2 })).status, 409);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await client.request('/records/delete', deletion)).status, 200);
+  }
+  assert.equal((await client.request('/records', current)).status, 409);
+  const list = await (await client.request('/records')).json();
+  assert.deepEqual(list.records.map(record => record.id), [old.id]);
+  assert.deepEqual(list.summary, { week: 0, month: 0, total: 45 });
 });

@@ -6,6 +6,7 @@ import { renewServiceSession } from '../../assets/passkey-rolling.mjs';
 import { BASE, SERVICE, SecurityIntegration, requireSession, handoff, logout, sessionView, signedCookie } from './session.js';
 import { HttpError, json } from './http.js';
 import { recordsApi } from './records.js';
+import { imagesApi, matchImagePath } from './images.js';
 import { APP_BUILD_ID as BUILD } from '../public/build.js';
 
 export { SecurityIntegration };
@@ -33,8 +34,10 @@ async function route(request, env, url, path) {
   if (!path.startsWith('/api/')) return assetResponse(request, env, url, path);
   if (path === '/api/app-version' && request.method === 'GET') return json({ build: BUILD });
   requireSessionSecret(env.SESSION_SECRET, HttpError);
+  const imagePath = matchImagePath(path);
+  const imageUpload = request.method === 'PUT' && imagePath?.image;
   if (request.method !== 'GET' && (request.headers.get('Origin') !== url.origin
-    || !/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type') || ''))) {
+    || (!imageUpload && !/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type') || '')))) {
     throw new HttpError(403, '操作元を確認できません。');
   }
   if (path === '/api/passkey/handoff' && request.method === 'POST') return handoff(request, env, url);
@@ -47,14 +50,14 @@ async function route(request, env, url, path) {
   if (path === '/api/session' && request.method === 'GET') return json(sessionView(session, account));
   if (path === '/api/logout' && request.method === 'POST') return logout(request, env, url, session);
 
-  const response = await recordsApi(request, env, path);
+  const response = await (imagePath ? imagesApi(request, env, imagePath) : recordsApi(request, env, path));
   return renewServiceSession(request, response, env, SERVICE, path, session,
     expiresAt => signedCookie({ ...session, expiresAt }, url, env));
 }
 
 async function assetResponse(request, env, url, path) {
   if (!['GET', 'HEAD'].includes(request.method)) throw new HttpError(405, 'この操作は利用できません。');
-  if (path !== '/' && path !== '/index.html' && !/^\/(?:study-log|editor|timeline|domain|build|tlain-login|passkey-client|dialog-navigation|date-wheel|troom-date-picker|selection-wheel|sw)\.(?:m?js|css)$/.test(path)) {
+  if (path !== '/' && path !== '/index.html' && !/^\/(?:study-log|editor|timeline|domain|build|tlain-login|passkey-client|dialog-navigation|date-wheel|troom-date-picker|selection-wheel|study-images|study-photo-viewer|diary-photo-viewer|sw)\.(?:m?js|css)$/.test(path)) {
     throw new HttpError(404, 'ページが見つかりません。');
   }
   const response = await env.ASSETS.fetch(new Request(new URL(path === '/index.html' ? '/' : path, url.origin), request));
@@ -70,6 +73,6 @@ function secure(response) {
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Referrer-Policy', 'no-referrer');
   headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
-  headers.set('Content-Security-Policy', `default-src 'self'; script-src 'self' ${LINE_BROWSER_SCRIPT_CSP}; style-src 'self' 'unsafe-inline' ${LINE_BROWSER_STYLE_CSP}; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
+  headers.set('Content-Security-Policy', `default-src 'self'; script-src 'self' ${LINE_BROWSER_SCRIPT_CSP}; style-src 'self' 'unsafe-inline' ${LINE_BROWSER_STYLE_CSP}; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
   return new Response(response.body, { status: response.status, headers });
 }

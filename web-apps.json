@@ -830,6 +830,9 @@
         "study-log-worker/src/index.js",
         "study-log-worker/src/session.js",
         "study-log-worker/src/http.js",
+        "study-log-worker/src/images.js",
+        "study-log-worker/src/image-storage.js",
+        "diary-worker/public/diary-photo-viewer.js",
         "study-log-worker/src/records.js",
         "assets/passkey-rolling.mjs",
         "assets/session-policy.mjs",
@@ -858,6 +861,10 @@
         {
           "source": "tools/shared/tlain-login.css",
           "copy": "study-log-worker/public/tlain-login.css"
+        },
+        {
+          "source": "diary-worker/public/diary-photo-viewer.js",
+          "copy": "study-log-worker/public/diary-photo-viewer.js"
         },
         {
           "source": "tools/shared/tlain-login.js",

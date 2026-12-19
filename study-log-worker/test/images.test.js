@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { realpathSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { fixture } from './fixture.mjs';
+import { imageFixture, png } from './image-fixture.mjs';
+import { japanToday } from '../public/domain.mjs';
+import { photoKey } from '../src/image-storage.js';
+import { exportEnv, exportFetcher } from '../../backup-worker/test/export-fixtures.mjs';
+import { Bucket, d1 } from '../../backup-worker/test/fixtures.mjs';
+import { saveExport } from '../../backup-worker/src/export-backup.js';
+import { STUDY_IMAGES_MIGRATION } from '../../backup-worker/src/registry.js';
+import { restoreIsolated } from '../../backup-worker/tools/restore-isolated.mjs';
+import { restoreStudyImages } from '../../backup-worker/tools/restore-study-images.mjs';
+
+const digest = data => createHash('sha256').update(data).digest('hex');
+const record = () => ({ id: crypto.randomUUID(), operation: crypto.randomUUID(), revision: 0, date: japanToday(),
+  subject: 'contributions', minutes: 30, scope: '資料の確認', points: '' });
+
+test('original images are available only after an independent R2 copy and restore with their D1 generation', async t => {
+  const media = await imageFixture();
+  t.after(media.close);
+  const client = fixture(undefined, media.bindings);
+  t.after(client.close);
+  const next = record();
+  const imageId = crypto.randomUUID();
+  const path = '/records/' + next.id + '/images';
+  const header = { 'Content-Type': 'image/png', 'Content-Length': String(png.length),
+    'X-Study-Image-Name': encodeURIComponent('ノート.png'), 'X-Study-Image-Sha256': digest(png) };
+  assert.equal((await client.request(path + '/' + imageId, png, header)).status, 401);
+  await client.login();
+  assert.equal((await client.request('/records', next)).status, 200);
+
+  for (let count = 0; count < 21; count++) {
+    const id = count ? crypto.randomUUID() : imageId;
+    const saved = await client.request(path + '/' + id, png, header);
+    assert.equal(saved.status, 200, saved.ok ? '' : await saved.text());
+  }
+  assert.equal((await client.request(path + '/' + imageId, png, header)).status, 200);
+  const list = await (await client.request(path)).json();
+  assert.equal(list.images.length, 20);
+  assert.equal((await (await client.request(path + '?after=' + list.next)).json()).images.length, 1);
+  const read = await client.request(path + '/' + imageId);
+  assert.equal(read.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(digest(Buffer.from(await read.arrayBuffer())), digest(png));
+  const backedUp = await media.bindings.STUDY_IMAGE_BACKUP.get(photoKey(next.id, imageId));
+  assert.equal(digest(Buffer.from(await backedUp.arrayBuffer())), digest(png));
+
+  const backup = new Bucket();
+  const { fetcher } = exportFetcher(client.db, 'study-log', { migration: STUDY_IMAGES_MIGRATION });
+  const archived = await saveExport(exportEnv('study-log', d1(client.db), backup), 'study-log', Date.now(), {
+    fetcher, sleep: async () => {}
+  });
+  assert.match(archived.daily, /study-log\/v4\/daily/);
+  const restored = await restoreIsolated(backup, archived.daily, 'study-log');
+  t.after(() => restored.db.close());
+  assert.deepEqual(await restoreStudyImages(restored, media.bindings.STUDY_IMAGE_BACKUP, media.destination), { images: 21 });
+  const recovered = await media.destination.get(photoKey(next.id, imageId));
+  assert.equal(digest(Buffer.from(await recovered.arrayBuffer())), digest(png));
+
+  assert.equal((await client.request('/records/delete', { id: next.id, revision: 1 })).status, 200);
+  assert.equal((await client.request(path + '/' + imageId)).status, 404);
+  assert.ok(await media.bindings.STUDY_IMAGE_BACKUP.head(photoKey(next.id, imageId)));
+});
+
+test('an unavailable copy stops publication, then the same picture can resume with the original bytes', async t => {
+  const media = await imageFixture();
+  t.after(media.close);
+  const target = media.bindings.STUDY_IMAGE_BACKUP;
+  let unavailable = true;
+  const client = fixture(undefined, { ...media.bindings, STUDY_IMAGE_BACKUP: {
+    head: key => target.head(key),
+    put: (...args) => { if (unavailable) throw new Error('fixture store unavailable'); return target.put(...args); }
+  } });
+  t.after(client.close);
+  await client.login();
+  const next = record(), imageId = crypto.randomUUID();
+  await client.request('/records', next);
+  const path = '/records/' + next.id + '/images';
+  const header = { 'Content-Type': 'image/png', 'Content-Length': String(png.length),
+    'X-Study-Image-Name': 'notes.png', 'X-Study-Image-Sha256': digest(png) };
+  assert.equal((await client.request(path + '/' + imageId, png, header)).status, 503);
+  assert.deepEqual((await (await client.request(path)).json()).images, []);
+  unavailable = false;
+  const retry = await client.request(path + '/' + imageId, png, header);
+  assert.equal(retry.status, 200, retry.ok ? '' : await retry.text());
+  assert.equal((await client.request(path + '/' + imageId, {})).status, 200);
+  assert.equal((await client.request(path + '/' + imageId)).status, 404);
+  assert.equal((await client.request(path + '/' + imageId, png, header)).status, 404);
+});
+
+test('native Workers stream a request and the original R2 body into a second bucket', async t => {
+  const load = createRequire(realpathSync(new URL('../node_modules/wrangler/package.json', import.meta.url)));
+  const { Miniflare, convertV4MiniflareOptions } = load('miniflare');
+  const { build } = load('esbuild');
+  const worker = await build({
+    stdin: {
+      resolveDir: fileURLToPath(new URL('../', import.meta.url)),
+      contents: [
+        "import { imagesApi } from './src/images.js';",
+        "export default { async fetch(request, env) {",
+        "  const [record,image] = new URL(request.url).pathname.slice(1).split('/');",
+        "  try { return await imagesApi(request, env, {record,image}); }",
+        "  catch (error) { return new Response(error.message, {status: 500}); }",
+        "} };"
+      ].join('\n')
+    },
+    bundle: true, platform: 'browser', format: 'esm', write: false
+  });
+  const runtime = new Miniflare(convertV4MiniflareOptions({ modules: true, script: worker.outputFiles[0].text,
+    compatibilityDate: '2026-08-11', d1Databases: { DB: 'study-fixture' }, r2Buckets: ['STUDY_IMAGES', 'STUDY_IMAGE_BACKUP'] }));
+  t.after(() => runtime.dispose());
+  const db = await runtime.getD1Database('DB');
+  for (const name of ['0001_study_log.sql', STUDY_IMAGES_MIGRATION]) {
+    const sql = readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8');
+    await db.batch(sql.split(';').map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
+  }
+  const row = record(), id = crypto.randomUUID();
+  await db.prepare("INSERT INTO study_log_records VALUES(?,?,30,'contributions','','','',?,1,?)")
+    .bind(row.id, row.date, row.date, row.operation).run();
+  const resp = await runtime.dispatchFetch('http://fixture/' + row.id + '/' + id, { method: 'PUT', body: png,
+    headers: { 'Content-Type': 'image/png', 'Content-Length': String(png.length),
+      'X-Study-Image-Name': 'original.png', 'X-Study-Image-Sha256': digest(png) } });
+  assert.equal(resp.status, 200, resp.ok ? '' : await resp.text());
+  const copy = await (await runtime.getR2Bucket('STUDY_IMAGE_BACKUP')).get(photoKey(row.id, id));
+  assert.equal(digest(Buffer.from(await copy.arrayBuffer())), digest(png));
+});

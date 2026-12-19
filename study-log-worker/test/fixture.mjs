@@ -57,12 +57,12 @@ const adapter = db => ({
 const owner = { serviceAccountId: 'owner', identityId: 'primary-admin', serviceLinkId: 'study-log-primary-owner',
   credentialId: 'study-fixture-credential', sessionEpoch: 1 };
 
-export function fixture(claims = owner) {
+export function fixture(claims = owner, bindings = {}) {
   const db = database(new URL('../migrations/', import.meta.url));
   const ledger = database(securityDirectory);
   const audit = [];
   let authorized = true, consumed = false;
-  const env = { DB: adapter(db), SESSION_SECRET: randomBytes(32).toString('hex'), PASSKEY_ENABLED: 'true',
+  const env = { ...bindings, DB: adapter(db), SESSION_SECRET: randomBytes(32).toString('hex'), PASSKEY_ENABLED: 'true',
     SECURITY: {
       async redeemHandoff(token, service) {
         if (consumed || service !== 'study-log' || token !== 'handoff-study-log-fixture') return null;
@@ -80,9 +80,10 @@ export function fixture(claims = owner) {
   const worker = new Worker({}, env);
   let cookie, session;
   async function request(path, body, headers) {
+    const raw = ArrayBuffer.isView(body);
     const response = await worker.fetch(new Request('https://fixture.test/study-log/api' + path, {
-      method: body === undefined ? 'GET' : 'POST',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      method: body === undefined ? 'GET' : raw ? 'PUT' : 'POST',
+      body: raw || body === undefined ? body : JSON.stringify(body),
       headers: { Origin: 'https://fixture.test', 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}),
         ...(session ? { 'X-Study-Log-Session': session } : {}), ...headers }
     }));

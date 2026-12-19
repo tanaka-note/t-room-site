@@ -3,6 +3,7 @@ import { HttpError, json, readJson } from './http.js';
 
 const PAGE = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const revisionConflict = () => new HttpError(409, 'この記録は別の画面で更新されました。記録を開き直してください。', 'revision_conflict');
 const columns = 'id, study_date AS date, duration_minutes AS minutes, subject, study_scope AS scope, points, created_at AS createdAt, revision';
 
 function text(value, max) {
@@ -27,8 +28,9 @@ async function saveRecord(db, data) {
   const write = revision === 0
     ? db.prepare(`INSERT INTO study_log_records
       (id, study_date, duration_minutes, subject, study_scope, points, search_text, created_at, revision, last_operation_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT (id) DO NOTHING`)
-      .bind(id, date, minutes, subject, scope, points, search, new Date().toISOString(), operation)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM study_log_deleted_records WHERE id=?)
+      ON CONFLICT (id) DO NOTHING`)
+      .bind(id, date, minutes, subject, scope, points, search, new Date().toISOString(), operation, id)
     : db.prepare(`UPDATE study_log_records SET study_date=?, duration_minutes=?, subject=?, study_scope=?, points=?,
       search_text=?, revision=revision+1, last_operation_id=? WHERE id=? AND revision=?`)
       .bind(date, minutes, subject, scope, points, search, operation, id, revision);
@@ -39,10 +41,24 @@ async function saveRecord(db, data) {
   const record = result.results[0];
   if (!record || record.operation !== operation || record.revision !== revision + 1
     || record.date !== date || record.minutes !== minutes || record.subject !== subject || record.scope !== scope || record.points !== points) {
-    throw new HttpError(409, 'この記録は別の画面で更新されました。記録を開き直してください。', 'revision_conflict');
+    throw revisionConflict();
   }
   delete record.operation;
   return json({ record });
+}
+
+async function deleteRecord(db, { id, revision }) {
+  if (typeof id !== 'string' || !UUID.test(id) || !Number.isSafeInteger(revision) || revision < 1) {
+    throw new HttpError(400, '記録を開き直してください。');
+  }
+  const [, , existing] = await db.batch([
+    db.prepare(`INSERT INTO study_log_deleted_records (id)
+      SELECT id FROM study_log_records WHERE id=? AND revision=? ON CONFLICT (id) DO NOTHING`).bind(id, revision),
+    db.prepare('DELETE FROM study_log_records WHERE id=? AND revision=?').bind(id, revision),
+    db.prepare('SELECT id FROM study_log_records WHERE id=?').bind(id)
+  ]);
+  if (existing.results.length) throw revisionConflict();
+  return json({ ok: true });
 }
 
 function filters(query) {
@@ -80,11 +96,13 @@ async function listRecords(db, query) {
   const today = japanToday();
   const { week, month } = currentPeriods(today);
   const page = db.prepare(`SELECT ${columns},
-    (SELECT SUM(d.duration_minutes) FROM study_log_records d WHERE d.study_date=r.study_date) AS dayTotal
+    (SELECT SUM(d.duration_minutes) FROM study_log_records d WHERE d.study_date=r.study_date) AS dayTotal,
+    (SELECT COUNT(*) FROM study_log_images p WHERE p.record_id=r.id AND p.removed_at IS NULL) AS imageCount
     FROM study_log_records r ${where} ORDER BY r.study_date DESC, r.created_at DESC, r.id DESC LIMIT ${PAGE + 1}`).bind(...args);
   const summary = db.prepare(`SELECT COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS week,
-    COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS month
-    FROM study_log_records WHERE study_date BETWEEN ? AND ?`).bind(week, today, month, today, week < month ? week : month, today);
+    COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS month,
+    COALESCE(SUM(duration_minutes), 0) AS total
+    FROM study_log_records`).bind(week, today, month, today);
   const [list, totals] = cursor ? [await page.all()] : await db.batch([page, summary]);
   const records = list.results.slice(0, PAGE), last = records.at(-1);
   return json({ records, summary: totals?.results[0] ?? null,
@@ -92,6 +110,7 @@ async function listRecords(db, query) {
 }
 
 export async function recordsApi(request, env, path) {
+  if (path === '/api/records/delete' && request.method === 'POST') return deleteRecord(env.DB, await readJson(request));
   if (path !== '/api/records') throw new HttpError(404, 'ページが見つかりません。');
   if (request.method === 'GET') return listRecords(env.DB, new URL(request.url).searchParams);
   if (request.method === 'POST') return saveRecord(env.DB, parseRecord(await readJson(request)));

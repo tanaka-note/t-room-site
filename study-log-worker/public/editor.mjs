@@ -1,16 +1,19 @@
 import { japanToday, validDate } from './domain.mjs';
 import { createSelectionPicker } from './selection-wheel.mjs';
+import { createStudyImages } from './study-images.mjs';
 
 const $ = id => document.getElementById(id);
 
-export function createEditor(navigation, api, onSaved) {
+export function createEditor(navigation, api, onChanged) {
   const dialog = $('editor-dialog'), form = $('editor-form'), save = $('save');
   const date = $('record-date'), hours = $('record-hours'), minutes = $('record-minutes');
   const subject = $('record-subject'), scope = $('record-scope'), points = $('record-points');
   let entry, initial, attempt, saving = false, generation = 0;
   const values = () => [date.value, hours.value, minutes.value, subject.value, scope.value, points.value];
-  const dirty = () => Boolean(entry && JSON.stringify(values()) !== initial);
+  const images = createStudyImages(navigation, api, () => saving);
+  const dirty = () => Boolean(entry && (JSON.stringify(values()) !== initial || images.pending()));
   const active = () => saving || dirty();
+  const deleteDialog = $('delete-dialog'), remove = $('delete-record'), confirmDelete = $('delete-confirm');
   const notifyReady = () => document.dispatchEvent(new Event('troom:auto-update-ready'));
   const picker = createSelectionPicker(navigation, () => saving);
   const setHours = bindDuration(hours, '時間', 24);
@@ -33,6 +36,7 @@ export function createEditor(navigation, api, onSaved) {
 
   function lock(value) {
     saving = value;
+    images.setBusy(value);
     for (const el of form.elements) el.disabled = value;
   }
 
@@ -41,14 +45,49 @@ export function createEditor(navigation, api, onSaved) {
     entry = initial = attempt = null;
     form.reset();
     picker.reset();
+    images.reset();
     setHours(0);
     setMinutes(0);
     date.value = '';
     $('save-status').textContent = '';
+    remove.hidden = true;
     lock(false);
   }
 
   navigation.register('discard-dialog', { onClose: notifyReady });
+  navigation.register('delete-dialog', { blocked: () => saving, guard: () => !saving, onClose: notifyReady });
+  remove.onclick = () => {
+    $('delete-status').textContent = '';
+    navigation.open('delete-dialog');
+  };
+  confirmDelete.onclick = async () => {
+    if (!entry?.revision || saving) return;
+    const current = generation;
+    const error = $('delete-status');
+    const lockDelete = value => {
+      lock(value);
+      for (const button of deleteDialog.querySelectorAll('button')) button.disabled = value;
+    };
+    error.textContent = '削除しています…';
+    lockDelete(true);
+    try {
+      await api('/records/delete', { ...entry });
+      if (current !== generation) return;
+      lockDelete(false);
+      await navigation.close('delete-dialog');
+      if (current !== generation) return;
+      await navigation.close('editor-dialog', { force: true });
+      onChanged('学習記録を削除しました。');
+    } catch (failure) {
+      if (current === generation) {
+        lockDelete(false);
+        error.textContent = failure.message;
+        confirmDelete.focus();
+      }
+    } finally {
+      for (const button of deleteDialog.querySelectorAll('button')) button.disabled = false;
+    }
+  };
   navigation.register('editor-dialog', {
     blocked: () => saving,
     guard() {
@@ -72,6 +111,7 @@ export function createEditor(navigation, api, onSaved) {
     if (dialog.open) return;
     reset();
     entry = { id: record?.id || crypto.randomUUID(), revision: record?.revision || 0 };
+    remove.hidden = !record;
     $('editor-title').textContent = record ? '学習記録を編集' : '学習を記録';
     date.value = record?.date ?? japanToday();
     if (record) {
@@ -82,7 +122,7 @@ export function createEditor(navigation, api, onSaved) {
     scope.value = record?.scope ?? '';
     points.value = record?.points ?? '';
     initial = JSON.stringify(values());
-    navigation.open('editor-dialog');
+    if (navigation.open('editor-dialog')) images.open(record);
   }
 
   form.onsubmit = async event => {
@@ -105,17 +145,28 @@ export function createEditor(navigation, api, onSaved) {
     if (attempt?.serialized !== serialized) attempt = { serialized, operation: crypto.randomUUID() };
     const current = generation;
     error.textContent = '保存しています…';
+    let recordSaved = false;
     lock(true);
     try {
       const { record } = await api('/records', { ...content, operation: attempt.operation });
       if (current !== generation) return;
+      entry.revision = record.revision;
+      recordSaved = true;
       initial = JSON.stringify(values());
+      if (images.pending()) await images.save(record);
+      if (current !== generation) return;
       lock(false);
       await navigation.close('editor-dialog', { force: true });
-      onSaved(record);
+      onChanged('学習記録を保存しました。');
     } catch (failure) {
       if (current === generation) {
-        error.textContent = failure.message;
+        error.textContent = recordSaved ? '記録は保存されました。画像の変更を再試行してください。' : failure.message;
+        if (recordSaved) {
+          $('image-status').textContent = failure.message;
+          images.render();
+          remove.hidden = false;
+          onChanged('学習記録を保存しました。');
+        }
         lock(false);
         save.focus();
       }

@@ -3,7 +3,7 @@ import { scheduledBackupServices } from './dispatch.js';
 import { listObjects } from './backup.js';
 import { runState } from './monitor.js';
 
-const CACHE_KEY = 'https://backups.internal/storage-v4';
+const CACHE_KEY = 'https://backups.internal/storage-v5';
 export async function serviceStatus(env, service) {
   const result = await env.SECURITY_DB.prepare(`SELECT event_id, occurred_at, event_type, details_json
     FROM security_audit_events WHERE target_type = 'backup' AND target_id = ?
@@ -38,7 +38,7 @@ export async function storageSnapshot(env, refresh = false, cache = globalThis.c
   for (const id of serviceIds) {
     const spec = SERVICES[id];
     try {
-      const additional = id==='security' ? ['d1/security/v4','d1/security/v5'] : id==='billing' ? ['d1/billing/v4'] : id==='cloud'?['d1/cloud/v4']:[];
+      const additional = id==='security' ? ['d1/security/v4','d1/security/v5'] : id==='billing' ? ['d1/billing/v4'] : id==='cloud'?['d1/cloud/v4']:id==='study-log'?['d1/study-log/v4']:[];
       const [v3Daily, v3Monthly, v2Daily, v2Monthly, legacyDaily, legacyMonthly, storedDataBytes,...newer] = await Promise.all([
         listObjects(env.BACKUP, `d1/${id}/v3/daily/`), listObjects(env.BACKUP, `d1/${id}/v3/monthly/`),
         listObjects(env.BACKUP, `d1/${id}/v2/daily/`), listObjects(env.BACKUP, `d1/${id}/v2/monthly/`),
