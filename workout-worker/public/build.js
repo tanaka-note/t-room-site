@@ -1,1 +1,1 @@
-export const APP_BUILD_ID = "workout-398bd91e1f23";
+export const APP_BUILD_ID = "workout-47bfb56f6bf2";

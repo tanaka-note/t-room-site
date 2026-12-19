@@ -278,12 +278,12 @@ export function createWorkoutEditor({ navigation, getStore, isBusy, runEdit, ref
       header.append(node('h3', exerciseName(store.exercises, line.exerciseId)), button('削除', () => {
         if (isBusy()) return;
         const editing = draft;
-        ask('この明細を削除しますか？ 保存すると集計に反映されます。', () => {
+        ask('この記録を削除しますか？ 保存すると集計に反映されます。', () => {
           if (draft !== editing) return;
           editing.day.lines = editing.day.lines.filter(item => item !== line);
           dirty = true;
           renderDayLines(store);
-        }, '明細を削除');
+        }, '記録を削除');
       }));
       for (const [field, label] of Object.entries(numberLabels)) {
         const wrapper = node('div');
