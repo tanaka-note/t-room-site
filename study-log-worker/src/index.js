@@ -5,6 +5,7 @@ import { LINE_BROWSER_SCRIPT_CSP, LINE_BROWSER_STYLE_CSP } from '../../assets/li
 import { renewServiceSession } from '../../assets/passkey-rolling.mjs';
 import { BASE, SERVICE, SecurityIntegration, requireSession, handoff, logout, sessionView, signedCookie } from './session.js';
 import { HttpError, json } from './http.js';
+import { notebookApi } from './notebooks.js';
 import { recordsApi } from './records.js';
 import { imagesApi, matchImagePath } from './images.js';
 import { APP_BUILD_ID as BUILD } from '../public/build.js';
@@ -42,22 +43,25 @@ async function route(request, env, url, path) {
   }
   if (path === '/api/passkey/handoff' && request.method === 'POST') return handoff(request, env, url);
 
-  const { session, account } = await requireSession(request, env);
+  const { session } = await requireSession(request, env);
   const context = request.headers.get('X-Study-Log-Session');
   if ((path !== '/api/session' || context !== null) && context !== session.sessionId) {
     throw new HttpError(401, 'ログイン状態が変わりました。パスキーでログインしてください。');
   }
-  if (path === '/api/session' && request.method === 'GET') return json(sessionView(session, account));
+  if (path === '/api/session' && request.method === 'GET') return json(sessionView(session));
   if (path === '/api/logout' && request.method === 'POST') return logout(request, env, url, session);
 
-  const response = await (imagePath ? imagesApi(request, env, imagePath) : recordsApi(request, env, path));
+  if (path.startsWith('/api/records') && request.method !== 'GET') throw new HttpError(410, '旧版の入力を終了しました。画面を更新してください。');
+  const response = await (imagePath ? imagesApi(request, env, imagePath)
+    : path.startsWith('/api/notebooks') ? notebookApi(request, env.DB, path)
+      : recordsApi(request, env, path.replace(/^\/api\/notebook-time(?=\/|$)/, '/api/records')));
   return renewServiceSession(request, response, env, SERVICE, path, session,
     expiresAt => signedCookie({ ...session, expiresAt }, url, env));
 }
 
 async function assetResponse(request, env, url, path) {
   if (!['GET', 'HEAD'].includes(request.method)) throw new HttpError(405, 'この操作は利用できません。');
-  if (path !== '/' && path !== '/index.html' && !/^\/(?:study-log|editor|timeline|domain|build|tlain-login|passkey-client|dialog-navigation|date-wheel|troom-date-picker|selection-wheel|study-images|study-photo-viewer|diary-photo-viewer|sw)\.(?:m?js|css)$/.test(path)) {
+  if (path !== '/' && path !== '/index.html' && !/^\/(?:study-log|notebook(?:-[a-z-]+)?|domain|build|tlain-login|passkey-client|dialog-navigation|date-wheel|troom-date-picker|selection-wheel|study-images|study-photo-viewer|diary-photo-viewer|sw)\.(?:m?js|css)$/.test(path)) {
     throw new HttpError(404, 'ページが見つかりません。');
   }
   const response = await env.ASSETS.fetch(new Request(new URL(path === '/index.html' ? '/' : path, url.origin), request));

@@ -7,12 +7,15 @@ export async function restoreStudyImages(restored, source, isolatedDestination) 
     throw new Error('IsolatedStudyLogRestoreRequired');
   }
   let images = 0;
-  for (const row of restored.db.prepare(`SELECT record_id AS record, id, content_type AS mime, byte_size AS bytes, sha256
-    FROM study_log_images WHERE removed_at IS NULL ORDER BY record_id,id`).iterate()) {
-    if (!PHOTO_UUID.test(row.record) || !PHOTO_UUID.test(row.id) || !PHOTO_HASH.test(row.sha256)
-      || !imageTypes.has(row.mime) || !Number.isSafeInteger(row.bytes) || row.bytes < 1) throw new Error('StudyImageReferenceInvalid');
-    await copyImage(source, isolatedDestination, photoKey(row.record, row.id), row);
-    images++;
+  const notebook = restored.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='study_notebook_images'").get();
+  for (const table of notebook ? ['study_log_images', 'study_notebook_images'] : ['study_log_images']) {
+    for (const row of restored.db.prepare(`SELECT record_id AS record, id, content_type AS mime, byte_size AS bytes, sha256
+      FROM ${table} WHERE removed_at IS NULL ORDER BY record_id,id`).iterate()) {
+      if (!PHOTO_UUID.test(row.record) || !PHOTO_UUID.test(row.id) || !PHOTO_HASH.test(row.sha256)
+        || !imageTypes.has(row.mime) || !Number.isSafeInteger(row.bytes) || row.bytes < 1) throw new Error('StudyImageReferenceInvalid');
+      await copyImage(source, isolatedDestination, photoKey(row.record, row.id), row);
+      images++;
+    }
   }
   return { images };
 }

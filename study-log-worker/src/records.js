@@ -27,12 +27,12 @@ async function saveRecord(db, data) {
   const { id, operation, revision, date, minutes, subject, scope, points, search } = data;
   const write = revision === 0
     ? db.prepare(`INSERT INTO study_log_records
-      (id, study_date, duration_minutes, subject, study_scope, points, search_text, created_at, revision, last_operation_id)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM study_log_deleted_records WHERE id=?)
+      (id, study_date, duration_minutes, subject, study_scope, points, search_text, created_at, revision, last_operation_id, notebook_session)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM study_log_deleted_records WHERE id=?)
       ON CONFLICT (id) DO NOTHING`)
       .bind(id, date, minutes, subject, scope, points, search, new Date().toISOString(), operation, id)
     : db.prepare(`UPDATE study_log_records SET study_date=?, duration_minutes=?, subject=?, study_scope=?, points=?,
-      search_text=?, revision=revision+1, last_operation_id=? WHERE id=? AND revision=?`)
+      search_text=?, revision=revision+1, last_operation_id=? WHERE id=? AND revision=? AND notebook_session=1`)
       .bind(date, minutes, subject, scope, points, search, operation, id, revision);
   const [, result] = await db.batch([
     write,
@@ -53,8 +53,8 @@ async function deleteRecord(db, { id, revision }) {
   }
   const [, , existing] = await db.batch([
     db.prepare(`INSERT INTO study_log_deleted_records (id)
-      SELECT id FROM study_log_records WHERE id=? AND revision=? ON CONFLICT (id) DO NOTHING`).bind(id, revision),
-    db.prepare('DELETE FROM study_log_records WHERE id=? AND revision=?').bind(id, revision),
+      SELECT id FROM study_log_records WHERE id=? AND revision=? AND notebook_session=1 ON CONFLICT (id) DO NOTHING`).bind(id, revision),
+    db.prepare('DELETE FROM study_log_records WHERE id=? AND revision=? AND notebook_session=1').bind(id, revision),
     db.prepare('SELECT id FROM study_log_records WHERE id=?').bind(id)
   ]);
   if (existing.results.length) throw revisionConflict();
@@ -112,7 +112,15 @@ async function listRecords(db, query) {
 export async function recordsApi(request, env, path) {
   if (path === '/api/records/delete' && request.method === 'POST') return deleteRecord(env.DB, await readJson(request));
   if (path !== '/api/records') throw new HttpError(404, 'ページが見つかりません。');
-  if (request.method === 'GET') return listRecords(env.DB, new URL(request.url).searchParams);
+  if (request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith('/notebook-time') && !url.searchParams.size) {
+      const { results } = await env.DB.prepare(`SELECT ${columns} FROM study_log_records
+        ORDER BY study_date DESC,created_at DESC,id DESC`).all();
+      return json({ records: results });
+    }
+    return listRecords(env.DB, url.searchParams);
+  }
   if (request.method === 'POST') return saveRecord(env.DB, parseRecord(await readJson(request)));
   throw new HttpError(405, 'この操作は利用できません。');
 }
