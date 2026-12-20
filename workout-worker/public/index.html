@@ -61,23 +61,23 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff">
 <title>ワークアウト</title>
-<link rel="manifest" href="./manifest.webmanifest?v=workout-a98351daf4f6">
+<link rel="manifest" href="./manifest.webmanifest?v=workout-84db5f5150ec">
 <link rel="icon" href="./icons/favicon.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./workout.css?v=workout-a98351daf4f6">
-<link rel="stylesheet" href="./troom-date-picker.css?v=workout-a98351daf4f6">
-<link rel="stylesheet" href="./selection-wheel.css?v=workout-a98351daf4f6">
-<link rel="stylesheet" href="./tlain-login.css?v=workout-a98351daf4f6">
-<script src="./pwa-install.js?v=workout-a98351daf4f6" defer></script>
-<script src="./dialog-navigation.js?v=workout-a98351daf4f6" defer></script>
-<script src="./troom-date-picker.js?v=workout-a98351daf4f6" defer></script>
-<script src="./passkey-client.js?v=workout-a98351daf4f6" defer></script>
-<script src="./crypto-vault.js?v=workout-a98351daf4f6" defer></script>
-<script src="./tlain-login.js?v=workout-a98351daf4f6" defer></script>
-<script src="./workout.js?v=workout-a98351daf4f6" type="module"></script>
-  <meta name="troom-app-build" content="workout-a98351daf4f6">
+<link rel="stylesheet" href="./workout.css?v=workout-84db5f5150ec">
+<link rel="stylesheet" href="./troom-date-picker.css?v=workout-84db5f5150ec">
+<link rel="stylesheet" href="./selection-wheel.css?v=workout-84db5f5150ec">
+<link rel="stylesheet" href="./tlain-login.css?v=workout-84db5f5150ec">
+<script src="./pwa-install.js?v=workout-84db5f5150ec" defer></script>
+<script src="./dialog-navigation.js?v=workout-84db5f5150ec" defer></script>
+<script src="./troom-date-picker.js?v=workout-84db5f5150ec" defer></script>
+<script src="./passkey-client.js?v=workout-84db5f5150ec" defer></script>
+<script src="./crypto-vault.js?v=workout-84db5f5150ec" defer></script>
+<script src="./tlain-login.js?v=workout-84db5f5150ec" defer></script>
+<script src="./workout.js?v=workout-84db5f5150ec" type="module"></script>
+  <meta name="troom-app-build" content="workout-84db5f5150ec">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=workout-a98351daf4f6">
+  <meta name="troom-service-worker" content="./sw.js?v=workout-84db5f5150ec">
 </head>
 <body>
 <main>
@@ -107,16 +107,31 @@
     <section id="home" aria-labelledby="home-title">
       <h2 id="home-title">トレーニング日数</h2>
       <div class="totals">
-        <div class="total"><span>今月</span><strong id="month-count">—</strong></div>
+        <div class="total"><span id="month-count-label">今月</span><strong id="month-count">—</strong></div>
         <div class="total"><span>これまで</span><strong id="all-count">—</strong></div>
       </div>
       <button type="button" class="primary" id="record-today" aria-haspopup="dialog" disabled>今日の筋トレを記録</button>
-      <section class="home-calendar-block" aria-labelledby="home-calendar-title">
-        <div class="heading">
-          <h3 id="home-calendar-title">今月のトレーニング</h3>
+      <section id="home-calendar-block" class="home-calendar-block" aria-label="トレーニングカレンダー">
+        <div class="home-calendar-toolbar">
+          <div class="home-month-navigation" role="group" aria-label="表示する月">
+            <button id="home-prev-month" class="home-calendar-arrow" type="button" aria-label="前の月" disabled>‹</button>
+            <h3><button id="home-month-trigger" type="button" aria-expanded="false" aria-controls="home-month-picker" disabled><span id="home-calendar-title" aria-live="polite">年月を選ぶ</span></button></h3>
+            <button id="home-next-month" class="home-calendar-arrow" type="button" aria-label="次の月" disabled>›</button>
+          </div>
+          <button id="home-current-month" type="button" disabled>今月</button>
+        </div>
+        <div id="home-calendar-view">
+          <div id="home-calendar" class="calendar" role="group" aria-labelledby="home-calendar-title"></div>
           <span class="minor calendar-key">記録あり</span>
         </div>
-        <div id="home-calendar" class="calendar"></div>
+        <section id="home-month-picker" aria-label="年月を選ぶ" hidden>
+          <div class="home-year-navigation">
+            <button id="home-prev-year" class="home-calendar-arrow" type="button" aria-label="前年">‹</button>
+            <h4 id="home-picker-year" aria-live="polite"></h4>
+            <button id="home-next-year" class="home-calendar-arrow" type="button" aria-label="翌年">›</button>
+          </div>
+          <div id="home-months" class="home-months" role="group" aria-labelledby="home-picker-year"></div>
+        </section>
       </section>
       <section id="home-day" aria-labelledby="home-day-title" hidden>
         <div class="heading">
@@ -192,6 +207,6 @@
   <h2 id="confirm-title">確認</h2><p id="confirm-message"></p>
   <div class="heading"><button type="button" data-close="confirm-dialog">キャンセル</button><button id="confirm-action" type="button">破棄する</button></div>
 </div></dialog>
-  <script src="/assets/pwa-auto-update.js?v=workout-a98351daf4f6" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=workout-84db5f5150ec" defer></script>
 </body>
 </html>

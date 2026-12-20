@@ -1,23 +1,23 @@
-const CACHE_NAME = "t-room-workout-workout-a98351daf4f6";
-const APP_BUILD_ID = "workout-a98351daf4f6";
+const CACHE_NAME = "t-room-workout-workout-84db5f5150ec";
+const APP_BUILD_ID = "workout-84db5f5150ec";
 const STATIC_ASSETS = [
   "/workout/icons/icon-192.png",
   "/workout/icons/icon-512.png",
-  "/workout/date-wheel.css?v=workout-a98351daf4f6",
-  "/workout/date-wheel.js?v=workout-a98351daf4f6",
-  "/assets/pwa-auto-update.js?v=workout-a98351daf4f6",
-  "/workout/crypto-vault.js?v=workout-a98351daf4f6",
-  "/workout/dialog-navigation.js?v=workout-a98351daf4f6",
-  "/workout/manifest.webmanifest?v=workout-a98351daf4f6",
-  "/workout/passkey-client.js?v=workout-a98351daf4f6",
-  "/workout/pwa-install.js?v=workout-a98351daf4f6",
-  "/workout/selection-wheel.css?v=workout-a98351daf4f6",
-  "/workout/tlain-login.css?v=workout-a98351daf4f6",
-  "/workout/tlain-login.js?v=workout-a98351daf4f6",
-  "/workout/troom-date-picker.css?v=workout-a98351daf4f6",
-  "/workout/troom-date-picker.js?v=workout-a98351daf4f6",
-  "/workout/workout.css?v=workout-a98351daf4f6",
-  "/workout/workout.js?v=workout-a98351daf4f6"
+  "/workout/date-wheel.css?v=workout-84db5f5150ec",
+  "/workout/date-wheel.js?v=workout-84db5f5150ec",
+  "/assets/pwa-auto-update.js?v=workout-84db5f5150ec",
+  "/workout/crypto-vault.js?v=workout-84db5f5150ec",
+  "/workout/dialog-navigation.js?v=workout-84db5f5150ec",
+  "/workout/manifest.webmanifest?v=workout-84db5f5150ec",
+  "/workout/passkey-client.js?v=workout-84db5f5150ec",
+  "/workout/pwa-install.js?v=workout-84db5f5150ec",
+  "/workout/selection-wheel.css?v=workout-84db5f5150ec",
+  "/workout/tlain-login.css?v=workout-84db5f5150ec",
+  "/workout/tlain-login.js?v=workout-84db5f5150ec",
+  "/workout/troom-date-picker.css?v=workout-84db5f5150ec",
+  "/workout/troom-date-picker.js?v=workout-84db5f5150ec",
+  "/workout/workout.css?v=workout-84db5f5150ec",
+  "/workout/workout.js?v=workout-84db5f5150ec"
 ];
 // Only exact build URLs for public code/styles/icons may bypass the network.
 const CACHEABLE_ASSETS = STATIC_ASSETS.filter(value => {
