@@ -6,6 +6,11 @@ const parts = Object.entries(PARTS);
 const fmt = new Intl.NumberFormat('ja-JP');
 const historyPageSize = 30;
 const historyLoadLimit = 2;
+const firstHomeMonth = '1900-01';
+
+function monthLabel(year, month) {
+  return year + '年' + month + '月';
+}
 
 function dayLabel(date, includeYear = false) {
   const [year, month, day] = date.split('-').map(Number);
@@ -96,12 +101,13 @@ function chart(title, points, key) {
 
 export function createWorkoutViews({ picker, getStore, openDay, openExercise, retryRecords }) {
   let view = 'home';
-  let homeDate, homeRead = 0;
+  let homeMonth, homeDate, homePickerYear, homeRead = 0;
   let pageSize = historyPageSize, historyObserver, historyQueue = [], historyRunning = 0;
   const render = { home: renderHome, history: renderHistory, stats: renderStats, settings: renderExercises };
 
   function show(target) {
     if (target !== 'history') stopHistoryReads();
+    if (target !== 'home') homePickerYear = undefined;
     view = target;
     for (const tab of $('tabs').querySelectorAll('[data-view]')) {
       const active = tab.dataset.view === view;
@@ -123,36 +129,65 @@ export function createWorkoutViews({ picker, getStore, openDay, openExercise, re
   }
 
   function reset() {
-    homeDate = undefined;
+    homeMonth = homeDate = homePickerYear = undefined;
     homeRead++;
     pageSize = historyPageSize;
     stopHistoryReads();
-    for (const id of ['home-calendar', 'home-day-title', 'home-day-summary', 'home-day-records', 'history-list', 'exercise-list', 'stats-totals', 'graphs', 'stat-breakdown', 'stat-intervals']) {
+    for (const id of ['home-calendar', 'home-picker-year', 'home-months', 'home-day-title', 'home-day-summary', 'home-day-records', 'history-list', 'exercise-list', 'stats-totals', 'graphs', 'stat-breakdown', 'stat-intervals']) {
       $(id).replaceChildren();
     }
     picker.setOptions($('history-exercise'), [], 'すべて');
     picker.setOptions($('graph-exercise'), [], '種目を選ぶ');
     picker.setOptions($('stat-year'), []);
     $('home-day').hidden = true;
+    $('home-month-picker').hidden = true;
+    $('home-calendar-view').hidden = false;
+    $('home-month-trigger').setAttribute('aria-expanded', 'false');
+    $('home-month-trigger').removeAttribute('aria-label');
+    $('home-calendar-title').textContent = '年月を選ぶ';
+    $('month-count-label').textContent = '今月';
+    for (const id of ['home-month-trigger', 'home-prev-month', 'home-next-month', 'home-current-month']) $(id).disabled = true;
     $('more-history').hidden = true;
     $('month-count').textContent = $('all-count').textContent = '—';
   }
 
   for (const tab of $('tabs').querySelectorAll('[data-view]')) tab.onclick = () => show(tab.dataset.view);
 
-  function renderHome(store) {
-    const date = today(), month = date.slice(0, 7), start = new Date(month + '-01T00:00:00Z');
-    const days = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
-    homeDate ??= date;
-    $('month-count').textContent = fmt.format(history(store.days, '', '', month).length) + '日';
+  function monthDates(month) {
+    const { year, month: number } = globalThis.TRoomDatePicker.parseValue(month, 'month');
+    return globalThis.TRoomDatePicker.calendarCells(year, number).map(day =>
+      day === null ? null : globalThis.TRoomDatePicker.formatValue({ year, month: number, day }));
+  }
+
+  function recordedDates(store, month, date) {
+    return monthDates(month).filter(id => id !== null && id <= date && store.days.has(id));
+  }
+
+  function renderHome(store, foreground = false) {
+    const date = today(), currentMonth = date.slice(0, 7);
+    if (!homeMonth || homeMonth > currentMonth) {
+      homeMonth = currentMonth;
+      homeDate = undefined;
+    }
+    const recorded = recordedDates(store, homeMonth, date);
+    homeDate ??= homeMonth === currentMonth ? date : recorded.at(-1);
+    const label = monthLabel(...homeMonth.split('-').map(Number));
+    $('month-count-label').textContent = homeMonth === currentMonth ? '今月' : label;
+    $('month-count').textContent = fmt.format(recorded.length) + '日';
     $('all-count').textContent = fmt.format(store.days.size) + '日';
-    $('home-calendar-title').textContent = start.getUTCFullYear() + '年' + (start.getUTCMonth() + 1) + '月';
+    $('home-calendar-title').textContent = label;
+    $('home-month-trigger').setAttribute('aria-label', label + '、年月を選ぶ');
+    $('home-month-trigger').disabled = false;
+    $('home-prev-month').disabled = homeMonth <= firstHomeMonth;
+    $('home-next-month').disabled = homeMonth >= currentMonth;
+    renderHomeMonthPicker(store, date);
     const calendar = $('home-calendar');
     calendar.replaceChildren(...week.map(value => node('span', value, 'weekday')));
-    for (let blank = 0; blank < start.getUTCDay(); blank++) calendar.append(node('span'));
-    for (let day = 1; day <= days; day++) {
-      const id = month + '-' + String(day).padStart(2, '0'), entry = store.days.get(id);
+    for (const id of monthDates(homeMonth)) {
+      if (id === null) { calendar.append(node('span')); continue; }
+      const day = Number(id.slice(-2));
       if (id > date) { calendar.append(node('span', day)); continue; }
+      const entry = store.days.get(id);
       const cell = button(String(day), () => {
         homeDate = id;
         selectCalendarDate();
@@ -161,12 +196,96 @@ export function createWorkoutViews({ picker, getStore, openDay, openExercise, re
       cell.dataset.date = id;
       cell.setAttribute('aria-label', dayLabel(id, true) + (id === date ? ' 今日' : '') + (entry ? ' 記録あり' : ''));
       cell.setAttribute('aria-controls', 'home-day');
+      if (id === date) cell.setAttribute('aria-current', 'date');
       if (entry) cell.dataset.recorded = '';
       calendar.append(cell);
     }
     selectCalendarDate();
-    void renderHomeDay(store);
+    void renderHomeDay(store, foreground);
   }
+
+  function renderHomeMonthPicker(store, date = today()) {
+    const currentMonth = date.slice(0, 7), open = homePickerYear !== undefined;
+    $('home-month-trigger').setAttribute('aria-expanded', String(open));
+    $('home-month-picker').hidden = !open;
+    $('home-calendar-view').hidden = open;
+    $('home-current-month').disabled = homeMonth === currentMonth && !open;
+    if (!open) return;
+
+    const year = homePickerYear;
+    $('home-picker-year').textContent = year + '年';
+    $('home-prev-year').disabled = year <= Number(firstHomeMonth.slice(0, 4));
+    $('home-next-year').disabled = year >= Number(currentMonth.slice(0, 4));
+    const months = $('home-months');
+    const focusedMonth = months.contains(document.activeElement) ? document.activeElement.dataset.month : undefined;
+    months.replaceChildren(...Array.from({ length: 12 }, (_, index) => {
+      const month = index + 1;
+      const value = globalThis.TRoomDatePicker.formatValue({ year, month }, 'month');
+      const count = fmt.format(recordedDates(store, value, date).length) + '日';
+      const option = button(null, () => {
+        showHomeMonth(value);
+        $('home-month-trigger').focus({ preventScroll: true });
+      });
+      option.append(node('strong', month + '月'), node('span', count, 'minor'));
+      option.dataset.month = value;
+      option.setAttribute('aria-label', monthLabel(year, month) + '、' + count + '実施');
+      option.setAttribute('aria-pressed', String(value === homeMonth));
+      option.disabled = value > currentMonth;
+      return option;
+    }));
+    if (focusedMonth) months.querySelector(`[data-month="${focusedMonth}"]`)?.focus({ preventScroll: true });
+  }
+
+  function showHomeMonth(month) {
+    const store = getStore(), date = today(), currentMonth = date.slice(0, 7);
+    if (!store || month < firstHomeMonth || month > currentMonth) return;
+    if (homeMonth !== month) {
+      homeMonth = month;
+      homeDate = undefined;
+    }
+    homePickerYear = undefined;
+    renderHome(store, true);
+  }
+
+  function stepHomeMonth(delta, control) {
+    if (!homeMonth) return;
+    const date = new Date(homeMonth + '-01T00:00:00Z');
+    date.setUTCMonth(date.getUTCMonth() + delta);
+    showHomeMonth(date.toISOString().slice(0, 7));
+    if (control.disabled) $('home-month-trigger').focus({ preventScroll: true });
+  }
+
+  function stepHomeYear(delta, control, otherControl) {
+    const store = getStore();
+    if (!store || homePickerYear === undefined) return;
+    homePickerYear += delta;
+    renderHomeMonthPicker(store);
+    if (control.disabled) otherControl.focus({ preventScroll: true });
+  }
+
+  $('home-prev-month').onclick = event => stepHomeMonth(-1, event.currentTarget);
+  $('home-next-month').onclick = event => stepHomeMonth(1, event.currentTarget);
+  $('home-prev-year').onclick = event => stepHomeYear(-1, event.currentTarget, $('home-next-year'));
+  $('home-next-year').onclick = event => stepHomeYear(1, event.currentTarget, $('home-prev-year'));
+  $('home-current-month').onclick = () => {
+    showHomeMonth(today().slice(0, 7));
+    $('home-month-trigger').focus({ preventScroll: true });
+  };
+  $('home-month-trigger').onclick = () => {
+    const store = getStore();
+    if (!store || !homeMonth) return;
+    homePickerYear = homePickerYear === undefined ? Number(homeMonth.slice(0, 4)) : undefined;
+    renderHomeMonthPicker(store);
+    if (homePickerYear !== undefined) $('home-months').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  };
+  $('home-calendar-block').onkeydown = event => {
+    const store = getStore();
+    if (event.key !== 'Escape' || homePickerYear === undefined || !store) return;
+    event.preventDefault();
+    homePickerYear = undefined;
+    renderHomeMonthPicker(store);
+    $('home-month-trigger').focus({ preventScroll: true });
+  };
 
   function selectCalendarDate() {
     for (const day of $('home-calendar').querySelectorAll('[data-date]')) {
@@ -184,11 +303,13 @@ export function createWorkoutViews({ picker, getStore, openDay, openExercise, re
     const date = homeDate, request = ++homeRead;
     const current = () => request === homeRead && view === 'home' && getStore() === store;
     const entry = store.days.get(date), records = $('home-day-records');
-    $('home-day-title').textContent = dayLabel(date, date.slice(0, 4) !== today().slice(0, 4)) + 'の記録';
+    $('home-day-title').textContent = date ? dayLabel(date, date.slice(0, 4) !== today().slice(0, 4)) + 'の記録' : '日別の記録';
     $('home-day-summary').textContent = entry ? recordSummary(entry.exercises) : '';
+    $('edit-home-day').hidden = !date;
     $('edit-home-day').textContent = entry ? 'この日を編集' : 'この日を記録';
     $('home-day').hidden = false;
-    records.replaceChildren(node('p', entry ? '記録を読み込んでいます…' : 'この日の記録はありません。', 'read-status'));
+    records.replaceChildren(node('p', entry ? '記録を読み込んでいます…' :
+      date ? 'この日の記録はありません。' : 'この月の記録はありません。', 'read-status'));
     if (!entry) return;
     try {
       const day = await store.loadDay(date, foreground);
@@ -203,7 +324,9 @@ export function createWorkoutViews({ picker, getStore, openDay, openExercise, re
   $('edit-home-day').onclick = () => { if (homeDate) openDay(homeDate); };
 
   function showSavedDay(date) {
+    homeMonth = date.slice(0, 7);
     homeDate = date;
+    homePickerYear = undefined;
     refresh();
   }
 

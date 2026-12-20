@@ -317,6 +317,87 @@ try {
   await page.waitForFunction(() => document.querySelector('#all-count').textContent === '1日');
   assert.ok(received.some(value => value.includes('/records?since=2')));
   assert.ok(!received.some(value => value.includes('/passkey/keys')));
+
+  const calendarTitle = page.locator('#home-calendar-title');
+  const calendarMonth = page.locator('#home-month-trigger');
+  const prevMonth = page.getByRole('button', { name: '前の月', exact: true });
+  const nextMonth = page.getByRole('button', { name: '次の月', exact: true });
+  const currentMonth = page.getByRole('button', { name: '今月', exact: true });
+  const monthPicker = page.locator('#home-month-picker');
+  const monthChoice = value => monthPicker.locator('[data-month="' + value + '"]');
+  const currentLabel = await calendarTitle.textContent();
+  const dateToday = await calendarToday.getAttribute('data-date');
+  const currentYear = Number(dateToday.slice(0, 4));
+  const previousDate = new Date(dateToday.slice(0, 7) + '-01T00:00:00Z');
+  previousDate.setUTCMonth(previousDate.getUTCMonth() - 1);
+  const previousLabel = previousDate.getUTCFullYear() + '年' + (previousDate.getUTCMonth() + 1) + '月';
+  assert.equal(await nextMonth.isDisabled(), true);
+  await prevMonth.click();
+  assert.equal(await calendarTitle.textContent(), previousLabel);
+  assert.equal(await page.locator('#month-count-label').textContent(), previousLabel);
+  assert.equal(await page.locator('#month-count').textContent(), '0日');
+  assert.equal(await editHomeDay.isVisible(), false);
+  assert.match(await homeRecords.textContent(), /この月の記録はありません/);
+  await nextMonth.click();
+  assert.equal(await calendarTitle.textContent(), currentLabel);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await calendarMonth.tap();
+  assert.equal(await calendarMonth.getAttribute('aria-expanded'), 'true');
+  assert.equal(await monthChoice(dateToday.slice(0, 7)).textContent(), Number(dateToday.slice(5, 7)) + '月1日');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.keyboard.press('Escape');
+  await monthPicker.waitFor({ state: 'hidden' });
+  assert.equal(await calendarTitle.textContent(), currentLabel);
+  assert.equal(await calendarMonth.evaluate(control => control === document.activeElement), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await calendarMonth.click();
+  const previousYear = monthPicker.getByRole('button', { name: '前年', exact: true });
+  await previousYear.click();
+  await monthChoice((currentYear - 1) + '-12').click();
+  await nextMonth.click();
+  assert.equal(await calendarTitle.textContent(), currentYear + '年1月');
+  if (await currentMonth.isEnabled()) await currentMonth.click();
+  assert.equal(await calendarTitle.textContent(), currentLabel);
+
+  // Save and reopen a leap-day record through the calendar, then read its monthly count.
+  let leapYear = currentYear - 1;
+  while (new Date(Date.UTC(leapYear, 1, 29)).getUTCMonth() !== 1) leapYear--;
+  const leapMonth = leapYear + '-02', leapDay = leapMonth + '-29';
+  await calendarMonth.click();
+  for (let year = currentYear; year > leapYear; year--) await previousYear.click();
+  await monthChoice(leapMonth).click();
+  await page.locator('#home-calendar [data-date="' + leapDay + '"]').click();
+  await editHomeDay.click();
+  await page.locator('#day-dialog').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#day-date').inputValue(), leapDay);
+  await chooseExercise(dumbbell);
+  await page.locator('#add-line').click();
+  await page.locator('[data-field=weight]').click();
+  await page.locator('#no-weight').click();
+  await picker.waitFor({ state: 'hidden' });
+  await wheel('sets', []);
+  await page.locator('#save-day').click();
+  await page.locator('#day-dialog').waitFor({ state: 'hidden' });
+  await homeRecords.getByText('自重 × 12回 × 1セット', { exact: true }).waitFor();
+  assert.equal(await page.locator('#month-count').textContent(), '1日');
+  assert.equal(await page.locator('#all-count').textContent(), '2日');
+  await currentMonth.click();
+  await calendarMonth.click();
+  for (let year = currentYear; year > leapYear; year--) await previousYear.click();
+  assert.equal(await monthChoice(leapMonth).textContent(), '2月1日');
+  await monthChoice(leapMonth).tap();
+  await homeRecords.getByText('自重 × 12回 × 1セット', { exact: true }).waitFor();
+  assert.equal(await page.locator('#home-calendar [aria-pressed=true]').getAttribute('data-date'), leapDay);
+  await page.getByRole('button', { name: '履歴', exact: true }).click();
+  await page.getByRole('button', { name: 'ホーム', exact: true }).click();
+  assert.equal(await calendarTitle.textContent(), leapYear + '年2月');
+  assert.equal(await page.locator('#home-calendar [aria-pressed=true]').getAttribute('data-date'), leapDay);
+  await currentMonth.click();
+  assert.equal(await calendarTitle.textContent(), currentLabel);
+
   await page.getByRole('button', { name: '設定', exact: true }).click();
   for (const [name, part] of [['Zショルダープレス', '肩'], ['ワンハンドロー', '背中'], ['Aサイドレイズ', '肩']]) {
     await page.locator('#add-exercise').click();
@@ -376,7 +457,7 @@ try {
   await page.locator('#login').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#app').isVisible(), false);
   assert.deepEqual(errors, []);
-  console.log('Workout browser: 390px home read/edit, history, settings/PWA, scroll wheel, summaries, cache and revocation passed.');
+  console.log('Workout browser: 320/390px month navigation, home read/edit, history, settings/PWA, scroll wheel, summaries, cache and revocation passed.');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
