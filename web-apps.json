@@ -834,6 +834,7 @@
         "study-log-worker/src/image-storage.js",
         "diary-worker/public/diary-photo-viewer.js",
         "study-log-worker/src/records.js",
+        "study-log-worker/src/notebooks.js",
         "assets/passkey-rolling.mjs",
         "assets/session-policy.mjs",
         "assets/session-secret.mjs",

@@ -3859,9 +3859,21 @@ function cloudVersionsSpec() {
   };
 }
 var STUDY_IMAGES_MIGRATION = "0002_study_log_images.sql";
+var STUDY_NOTEBOOK_MIGRATION = "0003_study_notebook.sql";
 var studyImageColumns = ["record_id", "id", "file_name", "content_type", "byte_size", "sha256", "created_at", "removed_at"];
 function archiveSpec(service, migration) {
   const spec = SERVICES[service];
+  if (service === "study-log" && migration === STUDY_NOTEBOOK_MIGRATION) {
+    const legacy = archiveSpec(service, STUDY_IMAGES_MIGRATION);
+    const records = legacy.tables.map((table3) => table3.name === "study_log_records" ? { ...table3, columns: [...table3.columns, "notebook_session"], sourceColumns: table3.sourceColumns + ",notebook_session" } : table3);
+    const noteColumns = ["id", "subject", "folder", "study_date", "created_at", "blocks_json", "search_text", "title", "revision", "last_operation_id", "deleted_at"];
+    const tables2 = [
+      ...records,
+      { name: "study_notebook_entries", columns: noteColumns, sourceColumns: noteColumns.join(",") },
+      { name: "study_notebook_images", columns: studyImageColumns, sourceColumns: studyImageColumns.join(",") }
+    ];
+    return { ...legacy, migration, tables: tables2, knownTables: tables2.map((table3) => table3.name) };
+  }
   if (service === "study-log" && migration === STUDY_IMAGES_MIGRATION) {
     const tables2 = [
       ...spec.tables,
@@ -3987,6 +3999,7 @@ async function assertSchema(service, rows2) {
   if (service === "security" && fingerprint2 === "001b189dc566cc705fc6485ff24e46fdc46830a83848c29f2414350bf7cb6afb") return;
   if (service === "security" && fingerprint2 === "f458c0cb51db0bde0ffd79e588578b43a031b3d3da5548c23df29b6b6396f61f") return;
   if (service === "study-log" && fingerprint2 === "ed81a8b1da0415d76bb56fcb43546462b1375812b3c54f68112b95beaac849a9") return;
+  if (service === "study-log" && fingerprint2 === "ad7820d2a9a6bb42e3481d85bd7f5d3c6dbc6b9c31861c19014b5e2295585b26") return;
   if (!reviewedSchemaMatches(service, EXPECTED[service], fingerprint2)) throw new Error("SchemaReviewRequired");
 }
 var ENCRYPTED_FRAGMENTS = { diary: "609160b000a7bfe17c02101a3e18fc941890bc46058edadc3256d064c2ee639c", security: "fba11d54f4e7ffbabff26541b688517007da622dbf4c3c75fed5c05b6802247e" };
@@ -3997,7 +4010,11 @@ async function assertEncryptedSchema(service, rows2) {
   await assertSchema(service, rows2.filter((row) => !encrypted(row)));
 }
 async function assertArchiveSchema(service, migration, rows2) {
-  if (service === "study-log" && rows2.some((row) => row.name === "study_log_images") !== (migration === STUDY_IMAGES_MIGRATION)) throw new Error("SchemaReviewRequired");
+  if (service === "study-log") {
+    const notebook = migration === STUDY_NOTEBOOK_MIGRATION;
+    const images = notebook || migration === STUDY_IMAGES_MIGRATION;
+    if (rows2.some((row) => row.name === "study_log_images") !== images || rows2.some((row) => row.name === "study_notebook_entries") !== notebook) throw new Error("SchemaReviewRequired");
+  }
   if (service === "billing" && migration === BILLING_ENCRYPTED_MIGRATION) {
     if (!rows2.some((row) => row.name === "billing_encryption_live_ledgers")) throw new Error("SchemaReviewRequired");
     return assertSchema(service, rows2);
@@ -4164,7 +4181,7 @@ function exportSpec(service, migration) {
   if (!Object.hasOwn(SERVICES, service)) throw new Error("SourceUnavailable");
   return ["cloud", "study-log"].includes(service) ? archiveSpec(service, migration) : SERVICES[service];
 }
-var exportPrefix = (service, migration) => service === "diary" ? migration === DIARY_ENCRYPTED_MIGRATION ? "v10/" : "v9/" : service === "study-log" && migration === STUDY_IMAGES_MIGRATION ? "d1/study-log/v4/" : service === "cloud" && migration === CLOUD_VERSIONS_MIGRATION ? "d1/cloud/v4/" : migration === SECURITY_BILLING_MIGRATION ? "d1/security/v5/" : migration === BILLING_ENCRYPTED_MIGRATION ? "d1/billing/v4/" : service === "security" && migration === SECURITY_DIARY_MIGRATION ? "d1/security/v4/" : `d1/${service}/v3/`;
+var exportPrefix = (service, migration) => service === "diary" ? migration === DIARY_ENCRYPTED_MIGRATION ? "v10/" : "v9/" : service === "study-log" && migration === STUDY_NOTEBOOK_MIGRATION ? "d1/study-log/v5/" : service === "study-log" && migration === STUDY_IMAGES_MIGRATION ? "d1/study-log/v4/" : service === "cloud" && migration === CLOUD_VERSIONS_MIGRATION ? "d1/cloud/v4/" : migration === SECURITY_BILLING_MIGRATION ? "d1/security/v5/" : migration === BILLING_ENCRYPTED_MIGRATION ? "d1/billing/v4/" : service === "security" && migration === SECURITY_DIARY_MIGRATION ? "d1/security/v4/" : `d1/${service}/v3/`;
 function validateExportManifest(manifest, service) {
   const spec = service === "household" ? archiveSpec(service, manifest?.expectedMigration) : exportSpec(service, manifest?.expectedMigration), prefix = exportPrefix(service, manifest?.expectedMigration);
   if (manifest?.format !== FORMAT || manifest.service !== service || manifest.database !== spec.database || manifest.expectedMigration !== spec.migration || manifest.consistency !== "single-database-export" || !Number.isFinite(Date.parse(manifest.scheduledFor)) || !Number.isFinite(Date.parse(manifest.createdAt)) || !Number.isFinite(Date.parse(manifest.completedAt)) || typeof manifest.bookmark !== "string" || !manifest.bookmark || manifest.bookmark.length > 256 || !Array.isArray(manifest.schema) || !Array.isArray(manifest.parts) || manifest.parts.length > MAX_PARTS || Object.keys(manifest.tables || {}).sort().join(",") !== spec.tables.map((t) => t.name).sort().join(",")) throw new Error("SnapshotInvalid");

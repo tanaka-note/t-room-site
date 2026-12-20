@@ -6,7 +6,7 @@ const fileSize = bytes => bytes >= 1024 * 1024
   ? (bytes / (1024 * 1024)).toFixed(1) + ' MB'
   : Math.max(1, Math.round(bytes / 1024)) + ' KB';
 
-export function createStudyPhotoViewer(navigation, api) {
+export function createStudyPhotoViewer(navigation, api, path = (entry, image) => photoPath(entry.id, image)) {
   const nodes = {
     dialog: $('study-photo-dialog'), shell: $('study-photo-shell'), stage: $('study-photo-stage'),
     image: $('photo-viewer-image'), status: $('study-photo-status'), date: $('study-photo-date'),
@@ -30,7 +30,7 @@ export function createStudyPhotoViewer(navigation, api) {
     loadImage(element, photo) {
       const item = { controller: new AbortController() };
       loads.set(element, item);
-      void api(photoPath(photo.record, photo.id), undefined, { signal: item.controller.signal, blob: true })
+      void api(path(photo.entry, photo.id), undefined, { signal: item.controller.signal, blob: true })
         .then(blob => {
           if (loads.get(element) !== item) return;
           item.url = URL.createObjectURL(blob);
@@ -38,7 +38,7 @@ export function createStudyPhotoViewer(navigation, api) {
         }).catch(() => { if (loads.get(element) === item) element.onerror?.(); });
     },
     async downloadPhoto(photo) {
-      const blob = await api(photoPath(photo.record, photo.id), undefined, { signal: scope.signal, blob: true });
+      const blob = await api(path(photo.entry, photo.id), undefined, { signal: scope.signal, blob: true });
       if (!nodes.dialog.open) return;
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -66,7 +66,7 @@ export function createStudyPhotoViewer(navigation, api) {
       if (nodes.dialog.open || !navigation.open(nodes.dialog.id)) return;
       scope = new AbortController();
       selection.photos = images.map(image => ({
-        ...image, record: record.id, entryDate: record.date, entryTitle: '学習画像', originalSize: image.bytes
+        ...image, entry: record, entryDate: record.date, entryTitle: '学習画像', originalSize: image.bytes
       }));
       selection.index = selection.photos.findIndex(photo => photo.id === id);
       viewer.render();

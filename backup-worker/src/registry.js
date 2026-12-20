@@ -1149,10 +1149,22 @@ export function cloudVersionsSpec() {
     knownTables:[...spec.knownTables,'cloud_file_versions']};
 }
 export const STUDY_IMAGES_MIGRATION = '0002_study_log_images.sql';
+export const STUDY_NOTEBOOK_MIGRATION = '0003_study_notebook.sql';
 const studyImageColumns = ['record_id','id','file_name','content_type','byte_size','sha256','created_at','removed_at'];
 
 export function archiveSpec(service,migration) {
   const spec=SERVICES[service];
+  if (service === 'study-log' && migration === STUDY_NOTEBOOK_MIGRATION) {
+    const legacy = archiveSpec(service, STUDY_IMAGES_MIGRATION);
+    const records = legacy.tables.map(table => table.name === 'study_log_records'
+      ? { ...table, columns: [...table.columns, 'notebook_session'], sourceColumns: table.sourceColumns + ',notebook_session' } : table);
+    const noteColumns = ['id','subject','folder','study_date','created_at','blocks_json','search_text','title','revision','last_operation_id','deleted_at'];
+    const tables = [...records,
+      { name: 'study_notebook_entries', columns: noteColumns, sourceColumns: noteColumns.join(',') },
+      { name: 'study_notebook_images', columns: studyImageColumns, sourceColumns: studyImageColumns.join(',') }
+    ];
+    return { ...legacy, migration, tables, knownTables: tables.map(table => table.name) };
+  }
   if (service === 'study-log' && migration === STUDY_IMAGES_MIGRATION) {
     const tables = [
       ...spec.tables,

@@ -11,13 +11,13 @@ import { photoKey } from '../src/image-storage.js';
 import { exportEnv, exportFetcher } from '../../backup-worker/test/export-fixtures.mjs';
 import { Bucket, d1 } from '../../backup-worker/test/fixtures.mjs';
 import { saveExport } from '../../backup-worker/src/export-backup.js';
-import { STUDY_IMAGES_MIGRATION } from '../../backup-worker/src/registry.js';
+import { STUDY_IMAGES_MIGRATION, STUDY_NOTEBOOK_MIGRATION } from '../../backup-worker/src/registry.js';
 import { restoreIsolated } from '../../backup-worker/tools/restore-isolated.mjs';
 import { restoreStudyImages } from '../../backup-worker/tools/restore-study-images.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const record = () => ({ id: crypto.randomUUID(), operation: crypto.randomUUID(), revision: 0, date: japanToday(),
-  subject: 'contributions', minutes: 30, scope: '資料の確認', points: '' });
+  subject: 'contributions', folder: 'contributions/estimate', blocks: [{type:'title',text:'資料の確認'}] });
 
 test('original images are available only after an independent R2 copy and restore with their D1 generation', async t => {
   const media = await imageFixture();
@@ -26,12 +26,12 @@ test('original images are available only after an independent R2 copy and restor
   t.after(client.close);
   const next = record();
   const imageId = crypto.randomUUID();
-  const path = '/records/' + next.id + '/images';
+  const path = '/notebooks/' + next.id + '/images';
   const header = { 'Content-Type': 'image/png', 'Content-Length': String(png.length),
     'X-Study-Image-Name': encodeURIComponent('ノート.png'), 'X-Study-Image-Sha256': digest(png) };
   assert.equal((await client.request(path + '/' + imageId, png, header)).status, 401);
   await client.login();
-  assert.equal((await client.request('/records', next)).status, 200);
+  assert.equal((await client.request('/notebooks', next)).status, 200);
 
   for (let count = 0; count < 21; count++) {
     const id = count ? crypto.randomUUID() : imageId;
@@ -49,18 +49,18 @@ test('original images are available only after an independent R2 copy and restor
   assert.equal(digest(Buffer.from(await backedUp.arrayBuffer())), digest(png));
 
   const backup = new Bucket();
-  const { fetcher } = exportFetcher(client.db, 'study-log', { migration: STUDY_IMAGES_MIGRATION });
+  const { fetcher } = exportFetcher(client.db, 'study-log', { migration: STUDY_NOTEBOOK_MIGRATION });
   const archived = await saveExport(exportEnv('study-log', d1(client.db), backup), 'study-log', Date.now(), {
     fetcher, sleep: async () => {}
   });
-  assert.match(archived.daily, /study-log\/v4\/daily/);
+  assert.match(archived.daily, /study-log\/v5\/daily/);
   const restored = await restoreIsolated(backup, archived.daily, 'study-log');
   t.after(() => restored.db.close());
   assert.deepEqual(await restoreStudyImages(restored, media.bindings.STUDY_IMAGE_BACKUP, media.destination), { images: 21 });
   const recovered = await media.destination.get(photoKey(next.id, imageId));
   assert.equal(digest(Buffer.from(await recovered.arrayBuffer())), digest(png));
 
-  assert.equal((await client.request('/records/delete', { id: next.id, revision: 1 })).status, 200);
+  assert.equal((await client.request('/notebooks/delete', { id: next.id, revision: 1, operation: crypto.randomUUID() })).status, 200);
   assert.equal((await client.request(path + '/' + imageId)).status, 404);
   assert.ok(await media.bindings.STUDY_IMAGE_BACKUP.head(photoKey(next.id, imageId)));
 });
@@ -77,8 +77,8 @@ test('an unavailable copy stops publication, then the same picture can resume wi
   t.after(client.close);
   await client.login();
   const next = record(), imageId = crypto.randomUUID();
-  await client.request('/records', next);
-  const path = '/records/' + next.id + '/images';
+  await client.request('/notebooks', next);
+  const path = '/notebooks/' + next.id + '/images';
   const header = { 'Content-Type': 'image/png', 'Content-Length': String(png.length),
     'X-Study-Image-Name': 'notes.png', 'X-Study-Image-Sha256': digest(png) };
   assert.equal((await client.request(path + '/' + imageId, png, header)).status, 503);
@@ -99,10 +99,10 @@ test('native Workers stream a request and the original R2 body into a second buc
     stdin: {
       resolveDir: fileURLToPath(new URL('../', import.meta.url)),
       contents: [
-        "import { imagesApi } from './src/images.js';",
+        "import { imagesApi, matchImagePath } from './src/images.js';",
         "export default { async fetch(request, env) {",
         "  const [record,image] = new URL(request.url).pathname.slice(1).split('/');",
-        "  try { return await imagesApi(request, env, {record,image}); }",
+        "  try { return await imagesApi(request, env, matchImagePath('/api/notebooks/' + record + '/images/' + image)); }",
         "  catch (error) { return new Response(error.message, {status: 500}); }",
         "} };"
       ].join('\n')
@@ -113,12 +113,12 @@ test('native Workers stream a request and the original R2 body into a second buc
     compatibilityDate: '2026-08-11', d1Databases: { DB: 'study-fixture' }, r2Buckets: ['STUDY_IMAGES', 'STUDY_IMAGE_BACKUP'] }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database('DB');
-  for (const name of ['0001_study_log.sql', STUDY_IMAGES_MIGRATION]) {
+  for (const name of ['0001_study_log.sql', STUDY_IMAGES_MIGRATION, STUDY_NOTEBOOK_MIGRATION]) {
     const sql = readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8');
     await db.batch(sql.split(';').map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
   }
   const row = record(), id = crypto.randomUUID();
-  await db.prepare("INSERT INTO study_log_records VALUES(?,?,30,'contributions','','','',?,1,?)")
+  await db.prepare("INSERT INTO study_notebook_entries VALUES(?,'contributions','contributions/estimate',?,?,'[]','','',1,?,NULL)")
     .bind(row.id, row.date, row.date, row.operation).run();
   const resp = await runtime.dispatchFetch('http://fixture/' + row.id + '/' + id, { method: 'PUT', body: png,
     headers: { 'Content-Type': 'image/png', 'Content-Length': String(png.length),

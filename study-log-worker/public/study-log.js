@@ -1,5 +1,4 @@
-import { createEditor } from './editor.mjs';
-import { createTimeline } from './timeline.mjs';
+import { createNotebook } from './notebook-browser.mjs';
 
 const $ = id => document.getElementById(id);
 const navigation = globalThis.TroomDialogNavigation.create({ key: 'studyLogDialog' });
@@ -17,10 +16,8 @@ function reset(message = '') {
   session = null;
   clearTimeout(expiryTimer);
   navigation.reset();
-  editor.reset();
-  timeline.reset();
+  notebook.reset();
   $('app').hidden = true;
-  $('display-name').textContent = $('app-status').textContent = '';
   $('login-view').hidden = false;
   $('login-status').textContent = '';
   $('login-error').textContent = message;
@@ -60,19 +57,14 @@ async function api(path, body, { signal, foreground = true, headers: extraHeader
   return value;
 }
 
-const editor = createEditor(navigation, api, message => {
-  $('app-status').textContent = message;
-  void timeline.load({ keep: true });
-});
-const timeline = createTimeline(api, editor.open);
+const notebook = createNotebook(navigation, api);
 
 function showApp(state) {
   session = state;
   watchExpiry();
-  $('display-name').textContent = state.displayName;
   $('login-view').hidden = true;
   $('app').hidden = false;
-  void timeline.load();
+  void notebook.open();
 }
 
 $('login').onclick = async () => {
@@ -111,26 +103,29 @@ async function resume() {
 }
 
 $('logout').onclick = async () => {
-  if (busy) return;
+  if (busy || notebook.pending()) {
+    $('announcement').textContent = 'ノートの保存が完了してからログアウトしてください。';
+    return;
+  }
   setBusy(true);
   try {
     await api('/logout', {}, { foreground: false });
     reset();
     channel?.postMessage('logout');
   } catch (error) {
-    $('app-status').textContent = error.message;
+    $('announcement').textContent = error.message;
   } finally {
     setBusy(false);
   }
 };
-$('new-record').onclick = () => { $('app-status').textContent = ''; editor.open(); };
 for (const type of ['pointerdown', 'keydown', 'touchstart', 'wheel']) {
   addEventListener(type, event => { if (event.isTrusted && !document.hidden) activity = Date.now(); }, { passive: true });
 }
 if (channel) channel.onmessage = () => { if (session) reset('ログイン状態が変わりました。パスキーでログインしてください。'); };
 document.addEventListener('troom:before-auto-update', event => {
-  if (busy || editor.active() || timeline.pending() || document.querySelector('dialog[open]')) event.preventDefault();
+  if (busy || notebook.pending() || document.querySelector('dialog[open]')) event.preventDefault();
 });
 document.addEventListener('close', () => document.dispatchEvent(new Event('troom:auto-update-ready')), true);
 
+addEventListener('beforeunload', event => { if (notebook.pending()) event.preventDefault(); });
 void resume();

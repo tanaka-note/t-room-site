@@ -2,18 +2,20 @@ import { HttpError, json } from './http.js';
 import { PHOTO_UUID, PHOTO_HASH, photoKey, imageTypes, imageSignature, matchesImage, copyImage } from './image-storage.js';
 
 const PAGE = 20;
+const archive = { images: 'study_log_images', parent: 'study_log_records', active: '1' };
+const notebook = { images: 'study_notebook_images', parent: 'study_notebook_entries', active: 'deleted_at IS NULL' };
 const columns = 'id, file_name AS fileName, content_type AS mime, byte_size AS bytes, sha256, created_at AS createdAt';
-const getPhoto = (db, record, id) => db.prepare(`SELECT ${columns} FROM study_log_images
+const getPhoto = (db, scope, record, id) => db.prepare(`SELECT ${columns} FROM ${scope.images}
   WHERE record_id=? AND id=? AND removed_at IS NULL`).bind(record, id).first();
 const notFound = () => new HttpError(404, '画像または学習記録が見つかりません。');
 const invalid = () => new HttpError(400, '画像ファイルを選び直してください。');
 
-async function listImages(db, record, url) {
-  if (!await db.prepare('SELECT id FROM study_log_records WHERE id=?').bind(record).first()) throw notFound();
+async function listImages(db, scope, record, url) {
+  if (!await db.prepare(`SELECT id FROM ${scope.parent} WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
   const after = url.searchParams.get('after') || '';
   const [created, id, extra] = after.split('|');
   if (after && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(created) || !PHOTO_UUID.test(id ?? '') || extra !== undefined)) throw invalid();
-  const { results } = await db.prepare(`SELECT ${columns} FROM study_log_images
+  const { results } = await db.prepare(`SELECT ${columns} FROM ${scope.images}
     WHERE record_id=? AND removed_at IS NULL AND (created_at,id)>(?,?)
     ORDER BY created_at,id LIMIT ${PAGE + 1}`).bind(record, created, id || '').all();
   const images = results.slice(0, PAGE);
@@ -33,9 +35,9 @@ function photoFacts(request) {
   return { mime, bytes, sha256, fileName };
 }
 
-async function uploadImage(request, env, record, id) {
+async function uploadImage(request, env, scope, record, id) {
   const facts = photoFacts(request);
-  if (!await env.DB.prepare('SELECT id FROM study_log_records WHERE id=?').bind(record).first()) throw notFound();
+  if (!await env.DB.prepare(`SELECT id FROM ${scope.parent} WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
   const key = photoKey(record, id);
   let primary = await env.STUDY_IMAGES.head(key);
   if (!primary) {
@@ -59,10 +61,10 @@ async function uploadImage(request, env, record, id) {
 
   // Images are visible and included in D1 snapshots only after the verified copy exists.
   const [, selected] = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO study_log_images (record_id,id,file_name,content_type,byte_size,sha256,created_at)
-      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM study_log_records WHERE id=?)
+    env.DB.prepare(`INSERT INTO ${scope.images} (record_id,id,file_name,content_type,byte_size,sha256,created_at)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM ${scope.parent} WHERE id=? AND ${scope.active})
       ON CONFLICT(record_id,id) DO NOTHING`).bind(record, id, facts.fileName, facts.mime, facts.bytes, facts.sha256, new Date().toISOString(), record),
-    env.DB.prepare(`SELECT ${columns} FROM study_log_images WHERE record_id=? AND id=? AND removed_at IS NULL`).bind(record, id)
+    env.DB.prepare(`SELECT ${columns} FROM ${scope.images} WHERE record_id=? AND id=? AND removed_at IS NULL`).bind(record, id)
   ]);
   const image = selected.results[0];
   if (!image) throw notFound();
@@ -72,8 +74,9 @@ async function uploadImage(request, env, record, id) {
   return json({ image });
 }
 
-async function readImage(env, record, id) {
-  const image = await getPhoto(env.DB, record, id);
+async function readImage(env, scope, record, id) {
+  if (!await env.DB.prepare(`SELECT id FROM ${scope.parent} WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
+  const image = await getPhoto(env.DB, scope, record, id);
   if (!image) throw notFound();
   const stored = await env.STUDY_IMAGES.get(photoKey(record, id));
   if (!matchesImage(stored, image)) throw new HttpError(503, '画像を読み込めませんでした。');
@@ -86,17 +89,18 @@ async function readImage(env, record, id) {
 
 export function matchImagePath(path) {
   const [api, collection, record, pictures, image, extra] = path.slice(1).split('/');
-  if (api !== 'api' || collection !== 'records' || pictures !== 'images' || extra !== undefined
+  if (api !== 'api' || !['records', 'notebooks'].includes(collection) || pictures !== 'images' || extra !== undefined
     || !PHOTO_UUID.test(record ?? '') || (image !== undefined && !PHOTO_UUID.test(image))) return null;
-  return { record, image };
+  return { record, image, scope: collection === 'notebooks' ? notebook : archive };
 }
 
-export async function imagesApi(request, env, { record, image }) {
-  if (!image && request.method === 'GET') return listImages(env.DB, record, new URL(request.url));
-  if (image && request.method === 'GET') return readImage(env, record, image);
-  if (image && request.method === 'PUT') return uploadImage(request, env, record, image);
+export async function imagesApi(request, env, { record, image, scope }) {
+  if (!image && request.method === 'GET') return listImages(env.DB, scope, record, new URL(request.url));
+  if (image && request.method === 'GET') return readImage(env, scope, record, image);
+  if (scope === archive) throw new HttpError(410, '旧版の記録は閲覧専用です。');
+  if (image && request.method === 'PUT') return uploadImage(request, env, scope, record, image);
   if (image && request.method === 'POST') {
-    await env.DB.prepare('UPDATE study_log_images SET removed_at=? WHERE record_id=? AND id=? AND removed_at IS NULL')
+    await env.DB.prepare('UPDATE study_notebook_images SET removed_at=? WHERE record_id=? AND id=? AND removed_at IS NULL')
       .bind(new Date().toISOString(), record, image).run();
     return json({ ok: true });
   }

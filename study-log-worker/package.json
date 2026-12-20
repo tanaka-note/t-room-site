@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check src/index.js && node --check src/session.js && node --check src/records.js && node --check public/study-log.js && node --check public/editor.mjs && node --check public/timeline.mjs && node --check public/domain.mjs",
+    "check": "node --check src/index.js && node --check src/session.js && node --check src/records.js && node --check src/notebooks.js && node --check src/images.js && node --check public/study-log.js && node --check public/notebook-browser.mjs && node --check public/notebook-controls.mjs && node --check public/notebook-editor.mjs && node --check public/notebook-folders.mjs && node --check public/notebook-library.mjs && node --check public/notebook-store.mjs && node --check public/domain.mjs && node --check public/notebook-page.mjs",
     "test": "node --test test/*.test.js"
   },
   "devDependencies": {

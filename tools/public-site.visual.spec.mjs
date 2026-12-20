@@ -202,11 +202,13 @@ for (const entry of pages) {
       await expect(workout).toHaveAttribute("href", "./workout/");
       await expect(workout.locator(".topic-icon")).toHaveText("09");
       await expect(workout.getByRole("heading")).toHaveText("ワークアウト");
-      const studyLog = roomCards.getByRole("heading", { name: "学習記録" }).locator("..");
+      const studyLog = roomCards.nth(9);
       await expect(studyLog).toHaveAttribute("href", "./study-log/");
-      const billing = roomCards.nth(9);
+      await expect(studyLog.locator(".topic-icon")).toHaveText("10");
+      await expect(studyLog.getByRole("heading")).toHaveText("学習記録");
+      const billing = roomCards.nth(10);
       await expect(billing).toHaveAttribute("href", "./billing/");
-      await expect(billing.locator(".topic-icon")).toHaveText("10");
+      await expect(billing.locator(".topic-icon")).toHaveText("11");
       await expect(billing.getByRole("heading")).toHaveText("請求書管理システム");
       await expect(page.locator(".site-nav").getByRole("link", { name: "記事", exact: true })).toHaveAttribute("href", "./articles.html");
       const hero = await page.locator(".hero-image").evaluate(async image => {

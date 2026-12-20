@@ -44,11 +44,11 @@ export async function handoff(request, env, url) {
     sessionVersion: sessionVersion(env, account), expiresAt: Math.floor(Date.now() / 1000) + sessionPolicyForAuthMethod(env, 'passkey').ttlSeconds };
   if (!(await serviceRollingSession(env, SERVICE, session, 'register')).valid) throw new HttpError(503, 'セッションを開始できませんでした。');
   await audit(env, request, session, 'passkey_login_success');
-  return json(sessionView(session, account), 200, { 'Set-Cookie': await signedCookie(session, url, env) });
+  return json(sessionView(session), 200, { 'Set-Cookie': await signedCookie(session, url, env) });
 }
 
-export function sessionView(session, account) {
-  return { displayName: account.display_name, expiresAt: session.expiresAt, sessionContext: session.sessionId };
+export function sessionView(session) {
+  return { expiresAt: session.expiresAt, sessionContext: session.sessionId };
 }
 
 export async function requireSession(request, env) {

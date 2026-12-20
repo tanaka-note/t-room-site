@@ -61,22 +61,22 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="theme-color" content="#f4f7f6">
   <title>学習記録</title>
-  <meta name="troom-app-build" content="study-log-5db36a32a844">
+  <meta name="troom-app-build" content="study-log-cfa507eacda3">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=study-log-5db36a32a844">
-  <link rel="stylesheet" href="./study-images.css?v=study-log-5db36a32a844">
-  <link rel="stylesheet" href="./study-log.css?v=study-log-5db36a32a844">
-  <link rel="stylesheet" href="./tlain-login.css?v=study-log-5db36a32a844">
-  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-5db36a32a844">
-  <link rel="stylesheet" href="./date-wheel.css?v=study-log-5db36a32a844">
-  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-5db36a32a844">
-  <script src="./passkey-client.js?v=study-log-5db36a32a844" defer></script>
-  <script src="./tlain-login.js?v=study-log-5db36a32a844" defer></script>
-  <script src="./dialog-navigation.js?v=study-log-5db36a32a844" defer></script>
-  <script src="./troom-date-picker.js?v=study-log-5db36a32a844" defer></script>
-  <script src="./date-wheel.js?v=study-log-5db36a32a844" defer></script>
-  <script type="module" src="./study-log.js?v=study-log-5db36a32a844"></script>
-  <script src="/assets/pwa-auto-update.js?v=study-log-5db36a32a844" defer></script>
+  <meta name="troom-service-worker" content="./sw.js?v=study-log-cfa507eacda3">
+  <link rel="stylesheet" href="./study-images.css?v=study-log-cfa507eacda3">
+  <link rel="stylesheet" href="./notebook.css?v=study-log-cfa507eacda3">
+  <link rel="stylesheet" href="./tlain-login.css?v=study-log-cfa507eacda3">
+  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-cfa507eacda3">
+  <link rel="stylesheet" href="./date-wheel.css?v=study-log-cfa507eacda3">
+  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-cfa507eacda3">
+  <script src="./passkey-client.js?v=study-log-cfa507eacda3" defer></script>
+  <script src="./tlain-login.js?v=study-log-cfa507eacda3" defer></script>
+  <script src="./dialog-navigation.js?v=study-log-cfa507eacda3" defer></script>
+  <script src="./troom-date-picker.js?v=study-log-cfa507eacda3" defer></script>
+  <script src="./date-wheel.js?v=study-log-cfa507eacda3" defer></script>
+  <script type="module" src="./study-log.js?v=study-log-cfa507eacda3"></script>
+  <script src="/assets/pwa-auto-update.js?v=study-log-cfa507eacda3" defer></script>
 </head>
 <body>
   <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
@@ -93,98 +93,115 @@
     </div>
   </section>
 
-  <main id="app" class="shell" hidden>
-    <header class="app-header">
-      <div><p class="subject-label">社会保険労務士</p><h1>学習記録</h1></div>
-      <div class="account"><span id="display-name"></span><button id="logout" class="quiet" type="button">ログアウト</button></div>
-    </header>
-    <section class="overview" aria-label="学習時間の集計">
-      <dl class="stat stat-total"><dt>累計学習時間</dt><dd id="all-total">—</dd></dl>
-      <dl class="stat"><dt>今週の学習時間</dt><dd id="week-total">—</dd></dl>
-      <dl class="stat"><dt>今月の学習時間</dt><dd id="month-total">—</dd></dl>
-      <button id="new-record" class="primary record-button" type="button"><span aria-hidden="true">＋</span> 記録する</button>
-    </section>
-    <p id="app-status" role="status" class="status"></p>
-    <section aria-labelledby="timeline-heading">
-      <h2 id="timeline-heading">最近の記録</h2>
-      <form id="filters" class="filters" role="search" aria-label="学習記録を検索">
-        <label>検索
-          <span class="search-field">
-            <input id="search" name="q" type="search" maxlength="120" autocomplete="off" placeholder="科目・範囲・学んだポイント">
-            <button id="search-clear" class="search-clear" type="button" aria-label="検索キーワードをクリア" hidden>×</button>
-          </span>
-        </label>
-        <label>科目<select id="filter-subject" name="subject"><option value="">すべての科目</option></select></label>
-        <div class="date-filter">
-          <label for="filter-date">学習日</label>
-          <span class="date-input-shell">
-            <input id="filter-date" name="date" type="text" readonly inputmode="none" placeholder="すべての日付" data-date-wheel-mode="date" aria-haspopup="dialog" aria-controls="date-wheel-dialog">
-            <button class="date-picker-button" data-date-picker-target="filter-date" data-date-picker-mode="date" aria-label="学習日をカレンダーから選ぶ" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></button>
-          </span>
-          <button id="date-clear" class="quiet date-clear" type="button" aria-label="学習日による絞り込みを解除" hidden>×</button>
-        </div>
-      </form>
-      <p id="list-status" role="status" class="status"></p>
-      <div id="timeline"></div>
-      <button id="more" type="button" hidden>もっと見る</button>
-      <button id="retry" type="button" hidden>読み込みを再試行</button>
-    </section>
-  </main>
+  <div id="app" hidden>
+  <a class="skip-link" href="#content">本文へ</a>
 
-  <dialog id="editor-dialog" class="editor" aria-labelledby="editor-title">
-    <form id="editor-form">
-      <header class="dialog-header"><h2 id="editor-title">学習を記録</h2><button class="quiet close" data-close="editor-dialog" type="button" aria-label="記録画面を閉じる">×</button></header>
-      <div class="editor-grid">
-        <label>学習日<span class="date-input-shell">
-          <input id="record-date" type="text" readonly inputmode="none" data-date-wheel-mode="date" aria-haspopup="dialog" aria-controls="date-wheel-dialog">
-          <button class="date-picker-button" data-date-picker-target="record-date" data-date-picker-mode="date" aria-label="学習日をカレンダーから選ぶ" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></button>
-        </span></label>
-        <fieldset class="duration-fields">
-          <legend>学習時間</legend>
-          <button id="record-hours" type="button" value="0" aria-haspopup="dialog" aria-controls="picker-dialog">0時間</button>
-          <button id="record-minutes" type="button" value="0" aria-haspopup="dialog" aria-controls="picker-dialog">0分</button>
-        </fieldset>
+  <header class="app-header">
+    <div class="header-brand">
+      <button id="mobile-library" class="icon-button mobile-only" type="button" aria-haspopup="dialog" aria-controls="library-dialog" aria-label="科目とノートを開く"><span class="library-icon" aria-hidden="true"></span></button>
+      <span class="brand-icon" aria-hidden="true"></span>
+      <span class="brand-name">学習記録</span>
+    </div>
+    <nav class="app-nav" aria-label="画面">
+      <button type="button" data-view="notes" aria-current="page">ノート</button>
+      <button type="button" data-view="reviews">復習</button>
+      <button type="button" data-view="history">学習履歴</button>
+    </nav>
+    <form id="search-form" class="search" role="search">
+      <button id="search-subject" class="search-subject" type="button" aria-haspopup="dialog" aria-controls="picker-dialog" aria-label="検索する科目を選ぶ（すべての科目）"><span id="search-subject-name">すべての科目</span></button>
+      <div class="notebook-search-field">
+        <label class="sr-only" for="search">ノートを検索</label>
+        <span class="magnifier" aria-hidden="true"></span>
+        <input id="search" type="search" maxlength="100" placeholder="ノートを検索" autocomplete="off">
+        <button id="search-clear" class="diary-search-clear" type="button" aria-label="検索キーワードをクリア" hidden>×</button>
       </div>
-      <label>科目<select id="record-subject" required><option value="">科目を選択</option></select></label>
-      <label>学習範囲<input id="record-scope" maxlength="300" placeholder="例　概算保険料の延納" autocomplete="off"></label>
-      <label>学んだポイント<textarea id="record-points" rows="5" maxlength="4000" aria-describedby="points-help"></textarea></label>
-      <p id="points-help" class="hint">何が分かった？ どこで迷った？ 次に何を復習する？</p>
-      <section class="editor-photo-section" aria-labelledby="study-editor-photo-title">
-        <div class="editor-photo-head">
-          <strong id="study-editor-photo-title">写真</strong>
-          <button id="record-image-add" class="secondary-button" type="button">写真を追加</button>
+    </form>
+    <button id="logout" class="logout secondary" type="button">ログアウト</button>
+  </header>
+
+  <div class="workspace">
+    <div id="library-slot" class="library-slot">
+      <aside id="library" aria-label="科目とノート">
+        <div class="library-top">
+          <span class="qualification">社会保険労務士</span>
+          <div class="library-title"><h2>科目別ノート</h2></div>
         </div>
-        <input id="record-image-files" type="file" accept="image/*" multiple hidden>
-        <div id="record-image-drop" class="photo-drop-zone" role="button" tabindex="0" aria-controls="record-image-files" aria-label="画像を選択またはドラッグ＆ドロップして追加">
-          <span class="photo-drop-icon" aria-hidden="true">＋</span>
-          <strong>画像をここへドラッグ＆ドロップ</strong>
-          <span>またはタップして選択（複数枚対応）</span>
-        </div>
-        <ul id="record-images" class="editor-photo-list"></ul>
-        <button id="image-more" type="button" hidden>画像をもっと見る</button>
-        <p id="image-status" class="status" role="status"></p>
-      </section>
-      <p id="save-status" role="alert" class="status"></p>
-      <footer class="dialog-actions"><button id="delete-record" class="danger" type="button" hidden>削除</button><button id="save" class="primary" type="submit">保存する</button></footer>
+        <nav id="library-items" aria-label="ノートの一覧"></nav>
+      </aside>
+    </div>
+    <main id="content" tabindex="-1"></main>
+  </div>
+
+  <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+
+  <dialog id="library-dialog" class="library-dialog" aria-label="科目とノート">
+    <div class="drawer-top"><button type="button" class="icon-button" data-close="library-dialog" aria-label="科目とノートを閉じる">×</button></div>
+    <div id="drawer-slot"></div>
+  </dialog>
+
+  </div>
+  <dialog id="activity-dialog" class="modal" aria-labelledby="activity-title">
+    <form id="activity-form">
+      <header class="modal-head">
+        <div><h2 id="activity-title">学習を記録</h2><p id="activity-note"></p></div>
+        <button type="button" data-close="activity-dialog" class="icon-button" aria-label="学習時間の入力を閉じる">×</button>
+      </header>
+      <label>学習日<input id="activity-date" type="text" inputmode="none" readonly data-date-wheel-mode="date" aria-haspopup="dialog" aria-controls="date-wheel-dialog" required></label>
+      <button class="date-picker-button" data-date-picker-target="activity-date" data-date-picker-mode="date" aria-label="学習日をカレンダーから選ぶ" type="button">カレンダー</button>
+      <fieldset class="duration-fields">
+        <legend>学習時間</legend>
+        <button type="button" id="activity-hours" value="0" aria-controls="picker-dialog" aria-haspopup="dialog">0時間</button>
+        <button type="button" id="activity-minutes" value="0" aria-controls="picker-dialog" aria-haspopup="dialog">0分</button>
+      </fieldset>
+      <label>取り組んだ範囲<input id="activity-scope" type="text" maxlength="160" placeholder="例　例題を解き直した"></label>
+      <p id="activity-error" class="field-error" role="alert"></p>
+      <footer class="actions"><button class="primary" type="submit">学習時間を保存</button></footer>
     </form>
   </dialog>
 
-  <dialog id="discard-dialog" class="confirmation" aria-labelledby="discard-title">
-    <div><h2 id="discard-title">入力した内容を破棄しますか？</h2>
-      <footer class="dialog-actions"><button data-close="discard-dialog" type="button">入力を続ける</button><button id="discard" type="button" class="primary">破棄する</button></footer>
+  <dialog id="picker-dialog" class="modal bottom-wheel" aria-labelledby="picker-title">
+    <div class="dialog-content">
+      <header class="modal-head"><h2 id="picker-title"></h2><button type="button" data-close="picker-dialog" class="ghost">キャンセル</button></header>
+      <div class="picker-frame"><div id="picker-columns"></div><span class="picker-highlight" aria-hidden="true"></span></div>
+      <footer class="actions"><button id="picker-done" class="primary" type="button">決定</button></footer>
     </div>
   </dialog>
 
-  <dialog id="delete-dialog" class="confirmation" aria-labelledby="delete-title">
-    <div><h2 id="delete-title">この学習記録を削除しますか？</h2>
-      <p id="delete-status" class="status" role="alert"></p>
-      <footer class="dialog-actions">
-        <button data-close="delete-dialog" type="button" autofocus>キャンセル</button>
-        <button id="delete-confirm" class="danger" type="button">削除する</button>
+
+  <dialog id="activity-discard-dialog" class="modal" aria-labelledby="activity-discard-title">
+    <div class="dialog-content">
+      <h2 id="activity-discard-title">編集中の学習時間を破棄しますか？</h2>
+      <footer class="actions">
+        <button class="ghost" type="button" data-close="activity-discard-dialog">入力を続ける</button>
+        <button class="primary" type="button" id="activity-discard">破棄する</button>
       </footer>
     </div>
   </dialog>
+  <dialog id="index-dialog" class="modal" aria-labelledby="index-title">
+    <div class="dialog-content">
+      <header class="modal-head"><h2 id="index-title">ノートの目次</h2><button type="button" data-close="index-dialog" class="icon-button" aria-label="目次を閉じる">×</button></header>
+      <div id="index-body"></div>
+    </div>
+  </dialog>
 
+  <dialog id="move-dialog" class="modal" aria-labelledby="move-title">
+    <form id="move-form">
+      <header class="modal-head"><div><h2 id="move-title">フォルダを変更</h2><p id="move-entry"></p></div><button type="button" data-close="move-dialog" class="icon-button" aria-label="フォルダ変更を閉じる">×</button></header>
+      <label class="folder-form-field">移動先<select id="move-folder"></select></label>
+      <footer class="actions"><button type="submit" class="primary">移動する</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="delete-note-dialog" class="modal" aria-labelledby="delete-note-title">
+    <div class="dialog-content">
+      <h2 id="delete-note-title">このノートを削除しますか？</h2>
+      <p id="delete-note-status" role="alert"></p>
+      <footer class="actions">
+        <button class="ghost" type="button" data-close="delete-note-dialog">キャンセル</button>
+        <button class="primary" type="button" id="delete-note-confirm">削除する</button>
+      </footer>
+    </div>
+  </dialog>
   <dialog id="study-photo-dialog" class="study-photo-dialog" aria-labelledby="study-photo-title">
     <div id="study-photo-shell" class="study-photo-shell">
       <header class="study-photo-head">
@@ -197,14 +214,6 @@
         <p id="study-photo-status" role="status" hidden></p>
       </div>
       <footer class="study-photo-footer"><p id="study-photo-file"></p><a id="study-photo-download" href="#">元画像を保存</a></footer>
-    </div>
-  </dialog>
-
-  <dialog id="picker-dialog" class="editor bottom-wheel" aria-labelledby="picker-title">
-    <div class="dialog-content">
-      <header class="dialog-header"><h2 id="picker-title"></h2><button type="button" data-close="picker-dialog">キャンセル</button></header>
-      <div class="picker-frame"><div id="picker-columns"></div><span class="picker-highlight" aria-hidden="true"></span></div>
-      <footer class="dialog-actions"><button id="picker-done" class="primary" type="button">決定</button></footer>
     </div>
   </dialog>
 
