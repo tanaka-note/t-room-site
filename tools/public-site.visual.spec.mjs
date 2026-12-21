@@ -20,9 +20,9 @@ const mime = new Map([
 
 const pages = [
   {
-    name: "home", path: "/index.html", selectors: [".hero", ".hero-statement", ".topic-grid", ".topic-card"],
+    name: "home", path: "/index.html", selectors: [".home-grid", ".home-tile", ".home-icon"],
     regions: [["rooms", "#topics"]],
-    relations: [["rooms-heading-to-grid", "#topics .section-heading", ".topic-grid"], ["rooms-to-footer", "#topics", ".site-footer"]]
+    relations: [["header-to-grid", ".home-header", ".home-grid"]]
   },
   { name: "articles", path: "/articles.html", selectors: [".sub-hero", ".section", "#article-archive-empty"] },
   { name: "public-diary", path: "/diary.html", selectors: [".diary-hero", ".diary-layout", ".diary-panel", ".diary-search-card", ".diary-search-box input"] },
@@ -196,29 +196,21 @@ for (const entry of pages) {
       })));
     });
     if (entry.name === "home") {
-      await expect(page.locator("#posts, #about")).toHaveCount(0);
-      const roomCards = page.locator("#topics .topic-card");
-      const workout = roomCards.nth(8);
-      await expect(workout).toHaveAttribute("href", "./workout/");
-      await expect(workout.locator(".topic-icon")).toHaveText("09");
-      await expect(workout.getByRole("heading")).toHaveText("ワークアウト");
-      const studyLog = roomCards.nth(9);
-      await expect(studyLog).toHaveAttribute("href", "./study-log/");
-      await expect(studyLog.locator(".topic-icon")).toHaveText("10");
-      await expect(studyLog.getByRole("heading")).toHaveText("学習記録");
-      const billing = roomCards.nth(10);
-      await expect(billing).toHaveAttribute("href", "./billing/");
-      await expect(billing.locator(".topic-icon")).toHaveText("11");
-      await expect(billing.getByRole("heading")).toHaveText("請求書管理システム");
-      await expect(page.locator(".site-nav").getByRole("link", { name: "記事", exact: true })).toHaveAttribute("href", "./articles.html");
-      const hero = await page.locator(".hero-image").evaluate(async image => {
-        await image.decode();
-        return { path: new URL(image.currentSrc).pathname, width: image.naturalWidth, height: image.naturalHeight };
-      });
-      expect(hero).toEqual({ path: "/images/hero-workspace.webp", width: 1717, height: 916 });
+      const links = page.locator("#topics").getByRole("link");
+      await expect(links).toHaveText([
+        "日記", "T-Cloud", "家計簿", "在庫照会", "支払明細", "資産運用報告",
+        "請求書管理", "Webアプリ", "ゲーム", "ワークアウト", "学習記録"
+      ]);
+      expect(await links.evaluateAll(items => items.map(link => new URL(link.href).pathname))).toEqual([
+        "/diary/", "/cloud/", "/household/", "/inventory/", "/payments/", "/asset-report/",
+        "/billing/", "/apps.html", "/game.html", "/workout/", "/study-log/"
+      ]);
+      await expect(page.getByRole("link", { name: "記事", exact: true })).toHaveCount(0);
     }
     for (const selector of entry.selectors) await expect(page.locator(selector).first(), `${entry.path}: ${selector}`).toBeVisible();
-    const selectors = [".site-header", "main", "h1", ...entry.selectors, ".site-footer"];
+    const headerSelector = entry.name === "home" ? ".home-header" : ".site-header";
+    const selectors = [headerSelector, "main", "h1", ...entry.selectors];
+    if (entry.name !== "home") selectors.push(".site-footer");
     const metrics = await visualMetrics(page, [...new Set(selectors)], entry.relations, entry.includeY);
     for (const [selector, value] of Object.entries(metrics.elements)) expect(value, `${entry.path}: ${selector}`).not.toBeNull();
     for (const [name, value] of Object.entries(metrics.relations || {})) expect(value, `${entry.path}: ${name}`).not.toBeNull();
@@ -227,7 +219,7 @@ for (const entry of pages) {
     expect(localFailures, `${entry.path}: local request failures`).toEqual([]);
     await compareMetrics(metrics, entry, testInfo.project.name);
     await expect(page).toHaveScreenshot(`${entry.name}.png`);
-    const header = page.locator(".site-header");
+    const header = page.locator(headerSelector);
     await header.evaluate(element => element.style.setProperty("display", "none", "important"));
     await expect(header).toBeHidden();
     await page.evaluate(() => new Promise(resolveFrame => requestAnimationFrame(() => requestAnimationFrame(resolveFrame))));
@@ -238,3 +230,30 @@ for (const entry of pages) {
     testInfo.annotations.push({ type: "fixture", description: entry.path });
   });
 }
+
+test("home launcher responds to pointer and keyboard", async ({ page, hasTouch }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(`${origin}/index.html#topics`, { waitUntil: "domcontentloaded" });
+  const tile = page.getByRole("link", { name: "日記", exact: true });
+  await expect(tile).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(tile).toHaveCSS("transform", "none");
+  if (hasTouch) {
+    await page.route(`${origin}/diary/`, route => route.fulfill({ body: "Fixture" }));
+    await tile.tap();
+    await expect(page).toHaveURL(`${origin}/diary/`);
+    return;
+  }
+  await tile.hover();
+  await expect(tile).toHaveCSS("border-top-color", "rgb(113, 152, 138)");
+  await expect(tile).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, -3)");
+  await page.mouse.move(0, 0);
+  await expect(tile).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(tile).toHaveCSS("transform", "none");
+  await page.keyboard.press("Tab");
+  await expect(tile).toBeFocused();
+  await expect(tile).toHaveCSS("border-top-color", "rgb(113, 152, 138)");
+  await expect(tile).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, -3)");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(tile).toHaveCSS("transform", "none");
+  await expect(tile).toHaveCSS("border-top-color", "rgb(113, 152, 138)");
+});
