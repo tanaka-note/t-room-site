@@ -7,7 +7,14 @@ import { bundle, d1, fixture, inventory } from './fixture.js';
 const directory = new URL('../../security-worker/migrations/', import.meta.url);
 const migrationName = '0022_inventory_service.sql';
 const security = await bundle(new URL('../../security-worker/src/index.js', import.meta.url), '\nexport {validateServiceLinks,ensurePrimaryAdminRecords,validatePasskeySession,passkeyRollingSession,redeemHandoff};');
-function baseDb() { const db = new DatabaseSync(':memory:'); for (const file of readdirSync(directory).filter(n => n.endsWith('.sql') && n < migrationName).sort()) db.exec(readFileSync(new URL(file, directory), 'utf8')); return db; }
+function securityDb({ before } = {}) {
+  const db = new DatabaseSync(':memory:');
+  for (const name of readdirSync(directory).filter(name => name.endsWith('.sql')).sort()) {
+    if (before && name >= before) break;
+    db.exec(readFileSync(new URL(name, directory), 'utf8'));
+  }
+  return db;
+}
 const apply = db => db.exec(readFileSync(new URL(migrationName, directory), 'utf8'));
 function seed(db) {
   db.prepare("INSERT INTO security_identities (id,display_name,status,is_security_admin) VALUES (?,?,'active',1)").run('primary-admin', 'Sample Admin');
@@ -19,7 +26,7 @@ function seed(db) {
   db.prepare("INSERT INTO security_audit_events (event_id,occurred_at,service,event_type,outcome,identity_id) VALUES ('audit-a','2026-01-01','cloud','sample','success','primary-admin')").run();
 }
 test('service migration preserves every existing row, scopes, envelopes and foreign keys without auto-granting Inventory', () => {
-  const db = baseDb(); try { seed(db); const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r => r.name);
+  const db = securityDb({ before: migrationName }); try { seed(db); const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r => r.name);
     const before = Object.fromEntries(names.map(n => [n, db.prepare(`SELECT * FROM ${n} ORDER BY rowid`).all()]));
     db.exec('BEGIN'); try { apply(db); assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []); db.exec('COMMIT'); } catch(e) { db.exec('ROLLBACK'); throw e; }
     const after = Object.fromEntries(names.map(n => [n, db.prepare(`SELECT * FROM ${n} ORDER BY rowid`).all()])); assert.deepEqual(after, before);
@@ -28,7 +35,7 @@ test('service migration preserves every existing row, scopes, envelopes and fore
   } finally { db.close(); }
 });
 test('only a freshly authenticated primary admin can link Inventory to themself, never through invitations', async () => {
-  const db = baseDb(), f = fixture(); try { seed(db); apply(db);
+  const db = securityDb(), f = fixture(); try { seed(db);
     const env = { DB: d1(db), SESSION_SECRET: randomBytes(32).toString('hex'), INVENTORY_AUTH: new inventory.SecurityIntegration({}, f.env) };
     const admin = { identityId: 'primary-admin', authenticatedAt: Math.floor(Date.now()/1000) }, input = [{ service: 'inventory', accountId: 'owner' }];
     assert.equal((await security.validateServiceLinks(env, input, { identityId: 'primary-admin', admin }))[0].role, 'owner');
@@ -39,7 +46,7 @@ test('only a freshly authenticated primary admin can link Inventory to themself,
   } finally { db.close(); f.close(); }
 });
 test('real Security rolling ledger validates Inventory runtime and link revocation', async () => {
-  const db = baseDb(), f = fixture(); try { seed(db); apply(db);
+  const db = securityDb(), f = fixture(); try { seed(db);
     db.exec("INSERT INTO security_service_links (id,identity_id,service,service_account_id,display_label,status) VALUES ('inventory-link','primary-admin','inventory','owner','Sample Owner','active')");
     const env = { DB: d1(db), SESSION_SECRET: randomBytes(32).toString('hex'), PASSKEY_ENABLED: 'true', INVENTORY_AUTH: new inventory.SecurityIntegration({}, f.env) };
     f.env.SECURITY.passkeyRollingSession = input => security.passkeyRollingSession(env, input);
@@ -51,7 +58,7 @@ test('real Security rolling ledger validates Inventory runtime and link revocati
 });
 
 test('real Security handoffs reject foreign services, expired/consumed tokens and replay', async () => {
-  const db=baseDb(), f=fixture(); try {seed(db); apply(db);
+  const db=securityDb(), f=fixture(); try {seed(db);
     db.exec("INSERT INTO security_service_links (id,identity_id,service,service_account_id,display_label,status) VALUES ('inventory-link','primary-admin','inventory','owner','Sample Owner','active')");
     const env={DB:d1(db),SESSION_SECRET:randomBytes(32).toString('hex'),PASSKEY_ENABLED:'true',INVENTORY_AUTH:new inventory.SecurityIntegration({},f.env)};
     f.env.SECURITY.redeemHandoff=(token,service)=>security.redeemHandoff(env,token,service);
