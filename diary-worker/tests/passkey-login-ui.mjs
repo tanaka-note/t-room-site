@@ -5,5 +5,7 @@ const script=readFileSync(new URL("../public/diary.js",import.meta.url),"utf8");
 assert.doesNotMatch(html,/initial-password|type="password"|id="login-id"|remember-login|password-login-audit\.js/);
 assert.doesNotMatch(script,/initialPassword|PasswordCredential|rememberLogin|api\("\/login"/);
 assert.match(html,/id="passkey-login"[^>]*type="button"/);
+const login=html.match(/<main id="login-view"[^>]*>[\s\S]*?<\/main>/)?.[0];
+assert.match(login, /id="passkey-login"[\s\S]*<a href="https:\/\/tanaka-note\.com\/">T-lainへ戻る<\/a>/);
 assert.match(script,/TRoomPasskeys\.authenticate\("diary", choosePasskeyLink\)/);
 console.log("Diary passkey-only UI contract passed (password setup retired).");

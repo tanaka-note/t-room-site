@@ -36,8 +36,12 @@ export async function verifyPasskeyLogin(browser,url,state){
    await page.route('**/asset-report/api/data',r=>r.fulfill({json:state}));
    await page.goto(url);await page.locator('#login-button').waitFor({state:'visible'});await page.waitForFunction(() => window.TRoomPasskeys);
    const button = page.locator('#login-button');
-   assert.equal(await page.locator('#login-panel').getByRole('link').count(), 0,
-    'Regular Portfolio login has no setup link');
+   const panel = page.locator('#login-panel');
+   const home = panel.getByRole('link', {name:'T-lainへ戻る', exact:true});
+   assert.ok(await home.isVisible());
+   assert.equal(await home.getAttribute('href'), 'https://tanaka-note.com/');
+   const recovery = panel.getByRole('navigation', {name:'パスキーの登録・復旧'});
+   assert.equal(await recovery.getByRole('link').getAttribute('href'), '/security/');
    assert.equal(await button.locator('.passkey-icon').count(), 1);
    assert.equal(await button.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(87, 114, 99)');
    await button.focus();
