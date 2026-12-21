@@ -51,9 +51,11 @@ for (const relativePath of parentBrandPages) {
 }
 
 const home = await read("index.html");
-assert.match(home, /<title>T-lain \| 記憶と記録のプラットフォーム<\/title>/);
+assert.match(home, /<title>T-lain<\/title>/);
+assert.match(home, /<meta property="og:title" content="T-lain">/);
+assert.match(home, /<meta name="twitter:title" content="T-lain">/);
 assert.match(home, /<meta property="og:site_name" content="T-lain">/);
-assert.match(home, /記憶と記録のプラットフォーム/);
+assert.doesNotMatch(home, /記憶と記録のプラットフォーム/);
 
 const security = await read("security-worker/public/index.html");
 assert.match(security, /<title>T-lain セキュリティセンター<\/title>/);
