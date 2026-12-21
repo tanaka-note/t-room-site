@@ -12,7 +12,7 @@
 
 | ページ群 | ページ数 | 主なファイル | 所有するCSS |
 | --- | ---: | --- | --- |
-| ホーム | 1 | `index.html` | Hero、Rooms、Latest、About |
+| ホーム | 1 | `index.html` | 青磁ランチャー、サービスタイル、ホバーとキーボードフォーカス |
 | 記事一覧 | 1 | `articles.html` | 検索、タグ、記事カード、サイドバー |
 | 汎用Room | 2 | `work.html`、`life.html` | 汎用2カラム、空状態、Roomパネル |
 | Investment | 4 | `investment.html`、投資記事3ページ | 投資Hero、マーケット、記事一覧、分析、記事本文 |
@@ -26,8 +26,8 @@
 | 区分 | 現在位置 | 責務 | 主な注意点 |
 | --- | ---: | --- | --- |
 | 01 Foundation and site shell | 1–104 | 基本token、reset、本文、共通ヘッダー、ブランド、ナビゲーション | 全ページへ波及する。`[hidden]`とゲーム中のヘッダー制御は状態契約 |
-| 02 Shared hero and controls | 105–215 | 共通Hero、見出し、導入文、CTA、ボタン | Hero画像・overlay・contentを一つのcomponentとして扱う |
-| 03 Home sections and topic cards | 216–422 | 共通Section、ホーム概要、Roomsカード | 共通surface指定とカード固有構造を区別する |
+| 02 Shared headings and controls | 105–152 | 共通の見出し、ラベル、ボタン | 下層ページでも使用する |
+| 03 Home launcher and shared sections | 153–473 | ホームのランチャー、共通セクションとパネル | ランチャーのスタイルは `.home-*` に限定する |
 | 04 Archives, profile, and article content | 423–818 | 記事一覧、検索、タグ、記事カード、プロフィール、汎用記事本文 | `.post-card`は`site.js`の生成UIでもある |
 | 05 Subpage hero variants | 819–899 | 下層ページHeroとInvestment／Game／App差分 | 共通Heroとの差分だけを持つ |
 | 06 Investment hub | 900–1266 | Investmentトップ、記事導線、分析、マーケット、注意表示 | マーケットカードは`site.js`が生成する |
