@@ -1,16 +1,16 @@
-const CACHE_NAME = "t-room-calculator-calculator-0aee939b71c1";
+const CACHE_NAME = "t-room-calculator-calculator-7afd44f39bff";
 const APP_ASSETS = [
   "./",
   "./index.html",
-  "./index.html?v=calculator-0aee939b71c1",
+  "./index.html?v=calculator-7afd44f39bff",
   "./icon-192.png",
   "./icon-512.png",
   "./icon.svg",
-  "/apps/calculator/calculator.css?v=calculator-0aee939b71c1",
-  "/apps/calculator/calculator.js?v=calculator-0aee939b71c1",
-  "/apps/calculator/manifest.webmanifest?v=calculator-0aee939b71c1",
-  "/apps/calculator/pwa-install.js?v=calculator-0aee939b71c1",
-  "/assets/pwa-auto-update.js?v=calculator-0aee939b71c1"
+  "/apps/calculator/calculator.css?v=calculator-7afd44f39bff",
+  "/apps/calculator/calculator.js?v=calculator-7afd44f39bff",
+  "/apps/calculator/manifest.webmanifest?v=calculator-7afd44f39bff",
+  "/apps/calculator/pwa-install.js?v=calculator-7afd44f39bff",
+  "/assets/pwa-auto-update.js?v=calculator-7afd44f39bff"
 ];
 const APP_ASSET_PATHS = new Set(APP_ASSETS.map((value) => new URL(value, self.location.origin).pathname));
 
