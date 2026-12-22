@@ -28,7 +28,7 @@
 
 ## 初回公開
 
-`portfolio-db` と `t-room-portfolio` は専用リソース。新規Workerの作成・route・D1初期化は既存production tokenの権限と別の、クラウドのインフラ用認証を使う。既存の限定production tokenの権限は変更しない。Portfolioはverify対象へ登録し、初回・以後の公開は、対象CI成功済みの最新mainから専用公開手順で行う。通常のActions自動公開への追加は、このWorkerへの限定権限を別途設定した後に行う。
+`portfolio-db` と `t-room-portfolio` は専用リソース。新規Workerの作成・route・D1初期化は既存production tokenの権限と別の、クラウドのインフラ用認証を使う。既存の限定production tokenの権限は変更しない。初回公開は以下の専用手順を使う。以後のコード更新は、対象CI成功済みのmainから[通常のActions自動公開](../docs/development-flow.md#github-actionsからの本番自動公開)で反映する。
 
 1. 新規D1に `0001_portfolio.sql` を適用し、`tools/seed.mjs` のパラメーター付き文を実行する。既存日付は上書きしない。初回にrevision=0、全75日、日別金額、最新11銘柄と報告設定を移行元と照合する。
 2. Security `0030_portfolio_service.sql` を適用する。全既存行・FK・索引・トリガーを保持することを合成データで検証済み。共通バックアップのSecurity schema許可リストも対応版へ更新する。新規PortfolioのRPC入口を先に準備し、対応するSecurity/Diary/Backupを公開する。

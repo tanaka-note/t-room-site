@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync,readdirSync } from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import {fileURLToPath} from 'node:url';
+import {assertServiceProductionReady, serviceProductionPreflight} from './service-production-preflight.mjs';
 import {prepareDiaryEncryption} from './prepare-diary-encryption.mjs';
-import { productionPlan, manualVerification, assertActionsRelease, uploadedVersion, assertDeployedVersion, waitForProductionVerification, assertVersionSettings, assertDenied, checkTokenScope, assertD1ExportReadiness } from './release-actions.mjs';
+import { productionTargets, productionPlan, manualVerification, assertActionsRelease, uploadedVersion, assertDeployedVersion, waitForProductionVerification, assertVersionSettings, assertDenied, checkTokenScope, assertD1ExportReadiness } from './release-actions.mjs';
 import { affected } from './verify-plan.mjs';
 
 test('Diary cannot switch to D1 exports before the central Workflow and Secret are provisioned',()=>{
@@ -23,6 +25,7 @@ test('production selects changed services only, never PR/branch/docs/tooling or 
   assert.deepEqual(productionPlan(['tooling', 'cloud', 'auth'], context), ['cloud']);
   assert.deepEqual(productionPlan(['downloader', 'container-unit'], context), []);
   assert.deepEqual(productionPlan(['tooling'], context), []);
+  assert.deepEqual(affected(['tools/service-production-preflight.mjs']), ['tooling']);
   assert.deepEqual(productionPlan(affected(['tcloud-windows/src/TCloud.Sync.Core/SyncPlanner.cs']), context), []);
   assert.deepEqual(affected(['tools/test-password-auth.mjs']), ['auth']);
   assert.deepEqual(productionPlan(affected(['tools/test-password-auth.mjs', 'billing-worker/public/billing.js', 'tools/verify-plan.mjs']), context), ['billing'],
@@ -35,6 +38,15 @@ test('production selects changed services only, never PR/branch/docs/tooling or 
   assert.deepEqual(productionPlan(['site','cloud'], {...context,event:'workflow_dispatch',requested:'diary'}), ['diary']);
   assert.deepEqual(productionPlan(['site','security','diary','billing','inventory'], {...context,workoutLaunch:true}), ['inventory']);
   assert.deepEqual(productionPlan(['site','security'], context), ['site','security']);
+  const newTargets = ['portfolio', 'workout', 'study-log'];
+  assert.deepEqual(productionPlan(affected(newTargets.map(target => `${target}-worker/public/index.html`)), context), newTargets);
+  assert.deepEqual(productionPlan(newTargets, { ...context, event: 'pull_request' }), []);
+  assert.deepEqual(productionPlan(newTargets, { ...context, workoutLaunch: true }), ['portfolio', 'study-log']);
+  assert.deepEqual(productionPlan(newTargets, { ...context, studyLogLaunch: true }), ['portfolio', 'workout']);
+  for (const target of newTargets) {
+    assert.deepEqual(manualVerification(target), [target]);
+    assert.deepEqual(productionPlan(newTargets, { ...context, event: 'workflow_dispatch', requested: target }), [target]);
+  }
   assert.deepEqual(productionPlan(['site'], {...context,event:'workflow_dispatch'}), []);
   assert.throws(() => productionPlan([], {...context,event:'workflow_dispatch',requested:'../../evil'}));
   for (const target of ['downloader', 'downloader2', 'ai', 'health']) {
@@ -44,6 +56,37 @@ test('production selects changed services only, never PR/branch/docs/tooling or 
   assert.ok(manualVerification('security').includes('auth'));
   assert.deepEqual(manualVerification('site'), ['site']);
 });
+test('new automatic releases verify the existing deployment status and bound resources', async () => {
+  for (const [target, path] of [['portfolio', 'asset-report'], ['workout', 'workout'], ['study-log', 'study-log']]) {
+    const worker = new URL(`../${target}-worker/`, import.meta.url);
+    const config = JSON.parse(readFileSync(new URL('wrangler.jsonc', worker), 'utf8'));
+    const migrations = readdirSync(new URL('migrations/', worker)).filter(name => name.endsWith('.sql'));
+    const settings = { bindings: [
+      { name: 'DB', type: 'd1', id: config.d1_databases[0].database_id },
+      { name: 'SESSION_SECRET', type: 'secret_text' },
+      { name: 'SECURITY', type: 'service', service: 't-room-security' },
+      { name: 'SECURITY_AUDIT', type: 'queue' },
+      ...(config.r2_buckets || []).map(bucket => ({ name: bucket.binding, type: 'r2_bucket', bucket_name: bucket.bucket_name }))
+    ] };
+    const directory = fileURLToPath(worker);
+    await serviceProductionPreflight(target, directory, config, settings, async (url, init) => {
+      assert.equal(url, `https://tanaka-note.com/${path}/api/deployment-status`);
+      assert.equal(init.method, undefined, 'schema check uses GET');
+      return Response.json({ migrations });
+    });
+    await assert.rejects(serviceProductionPreflight(target, directory, config, settings, async () => new Response(null, { status: 503 })), /schema preflight unavailable/);
+    assert.throws(() => assertServiceProductionReady(target, config, settings, [...migrations, 'unreviewed.sql'], migrations), /Production D1 migrations/);
+    assert.throws(() => assertServiceProductionReady(target, { ...config, vars: {} }, settings, migrations, migrations), /passkey configuration/);
+    if (target === 'study-log') {
+      for (const bucket of config.r2_buckets) {
+        const wrongBucket = { bindings: settings.bindings.map(binding => binding.name === bucket.binding
+          ? { ...binding, bucket_name: 'other-bucket' } : binding) };
+        assert.throws(() => assertServiceProductionReady(target, config, wrongBucket, migrations, migrations), /R2 binding/);
+      }
+    }
+  }
+});
+
 test('CI bypass is rejected unless successful CI and checkout are the same main SHA', () => {
   const head='a'.repeat(40);
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'tanaka-note/t-room-site',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',TROOM_CI_RESULT:'success',GITHUB_SHA:head,TROOM_VERIFIED_SHA:head};
@@ -105,6 +148,8 @@ test('code release refuses infrastructure changes instead of silently ignoring t
 });
 test('production gates explicitly handle skipped upstream service jobs', () => {
   const workflow=readFileSync(new URL('../.github/workflows/verify.yml',import.meta.url),'utf8');
+  const options = /^\s*options: \[([^\]]+)\]/m.exec(workflow)[1].split(',').map(option => option.trim());
+  assert.deepEqual(options, ['none', ...productionTargets]);
   const gate=workflow.split('\n  production:')[1].split('\n    environment:')[0];
   assert.match(gate,/!cancelled\(\)/);
   assert.match(gate,/needs\.verify\.result == 'success'/);
@@ -132,8 +177,8 @@ test('token preflight requires account subdomain access and checks only read ope
   };
   await checkTokenScope(options);
   assert.match(calls[0], /\/workers\/subdomain$/);
-  assert.equal(calls.length, 12, 'account subdomain, 9 selected Workers, D1 and R2');
-  assert.equal(calls.filter(path => path.endsWith('/settings')).length, 9);
+  assert.equal(calls.length, productionTargets.length + 3, 'account subdomain, selected Workers, D1 and R2');
+  assert.deepEqual(calls.filter(path => path.endsWith('/settings')).map(path => path.split('/').at(-2)), productionTargets.map(target => 't-room-' + target));
   assert.equal(logs.some(message => message.includes('fixture-token')), false);
   const deniedCalls = [];
   await assert.rejects(checkTokenScope({...options, read: async path => {

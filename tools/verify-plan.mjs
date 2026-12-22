@@ -98,6 +98,7 @@ export function affected(paths) {
     if (path.startsWith('tcloud-windows/')) { add('tcloud-windows'); continue; }
     if (['tools/verify-tcloud-windows.mjs', 'tools/build-tcloud-shell-probe.mjs','tools/build-tcloud-windows.mjs'].includes(path)) { add('tooling', 'tcloud-windows'); continue; }
     if (path === 'site-worker/retired-services.mjs') { add('site', 'health'); continue; }
+    if (path === 'tools/service-production-preflight.mjs') { add('tooling'); continue; }
     if (['tools/web-app-registry.mjs', 'tools/test-web-app-build-freshness.mjs'].includes(path)) { add('tooling', 'site'); continue; }
     if (/^(tools\/(verify|install-verify|check-cloud-infrastructure|test-cloud-infrastructure|test-development|test-release|test-browser|browser-|local-dev|release|worker-logs)|\.github\/|\.node-version$)/.test(path)) { add('tooling'); continue; }
     if (path === '.gitignore' || path === 'tools/test-secret-ignore.mjs') { add('tooling'); continue; }

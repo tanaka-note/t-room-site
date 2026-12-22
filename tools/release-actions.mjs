@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root, affected } from './verify-plan.mjs';
 import { loadWebAppRegistry } from './web-app-registry.mjs';
-import {serviceProductionPreflight} from './service-production-preflight.mjs';
+import { serviceProductionPaths, serviceProductionPreflight } from './service-production-preflight.mjs';
 
-export const productionTargets = ['site', 'cloud', 'security', 'diary', 'billing', 'inventory', 'payments', 'household', 'calendar'];
+export const productionTargets = ['site', 'cloud', 'security', 'diary', 'billing', 'inventory', 'payments', 'household', 'calendar', 'portfolio', 'workout', 'study-log'];
 export const workerName = target => {
   if (!productionTargets.includes(target)) throw new Error('Unknown production target');
   return `t-room-${target}`;
@@ -32,9 +32,11 @@ export function productionPlan(selected, { event, ref, requested = 'none', enabl
     workerName(requested);
     return [requested];
   }
-  return event === 'push'
-    ? productionTargets.filter(t => selected.includes(t) && !((workoutLaunch || studyLogLaunch) && ['site', 'security', 'diary', 'billing'].includes(t)))
-    : [];
+  if (event !== 'push') return [];
+  const ordered = new Set(workoutLaunch || studyLogLaunch ? ['site', 'security', 'diary', 'billing'] : []);
+  if (workoutLaunch) ordered.add('workout');
+  if (studyLogLaunch) ordered.add('study-log');
+  return productionTargets.filter(target => selected.includes(target) && !ordered.has(target));
 }
 export function manualVerification(target) {
   workerName(target);
@@ -154,7 +156,7 @@ export async function releaseActions(target) {
   if (app) run(root, ['tools/check-web-app-builds.mjs', '--target', app.deployTarget]);
   const settings=await api(`/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${name}/settings`);
   if(target==='diary' && config.workflows?.some(w=>w.binding==='D1_BACKUPS'))assertD1ExportReadiness(await api(`/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/t-room-backup/settings`));
-  if(['household','calendar'].includes(target))await serviceProductionPreflight(target,directory,config,settings);
+  if (Object.hasOwn(serviceProductionPaths, target)) await serviceProductionPreflight(target, directory, config, settings);
   await api(`/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/workers/subdomain`);
   const outDir = resolve(root, 'tmp/production', target); mkdirSync(outDir, { recursive: true });
   const output = resolve(outDir, `upload-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}.ndjson`);
