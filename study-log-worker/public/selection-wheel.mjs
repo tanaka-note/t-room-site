@@ -168,6 +168,8 @@ export function createSelectionPicker(navigation, blocked) {
   if (alternateButton) alternateButton.onclick = () => {
     if (active?.alternate && !blocked()) finish(active.alternate);
   };
+  const makeWheel = options => wheel(options, apply);
+
   function openDate(input, label) {
     const mode = input.dataset.dateWheelMode;
     const picker = globalThis.TRoomDatePicker;
@@ -175,19 +177,19 @@ export function createSelectionPicker(navigation, blocked) {
     if (!draft) return;
     let day;
     const resizeDay = () => day?.resize(daysInMonth(draft.year, draft.month));
-    const year = wheel({
+    const year = makeWheel({
       key: 'year', label: '年', minimum: firstYear, maximum: lastYear, initial: draft.year,
       text: value => value + '年',
       onChange: value => { draft.year = value; resizeDay(); }
     });
-    const month = wheel({
+    const month = makeWheel({
       key: 'month', label: '月', minimum: 1, maximum: 12, initial: draft.month,
       text: value => value + '月',
       onChange: value => { draft.month = value; resizeDay(); }
     });
     const columns = [year, month];
     if (mode === 'date') {
-      day = wheel({
+      day = makeWheel({
         key: 'day', label: '日', minimum: 1, maximum: daysInMonth(draft.year, draft.month), initial: draft.day,
         text: value => value + '日'
       });
@@ -210,5 +212,5 @@ export function createSelectionPicker(navigation, blocked) {
       if (['Enter', ' '].includes(event.key)) openDate(input, label);
     });
   }
-  return { open, reset, bindDate, wheel: options => wheel(options, apply) };
+  return { open, reset, bindDate, wheel: makeWheel };
 }
