@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync,readdirSync } from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import {fileURLToPath} from 'node:url';
+import {assertServiceProductionReady, serviceProductionPreflight} from './service-production-preflight.mjs';
 import {prepareDiaryEncryption} from './prepare-diary-encryption.mjs';
 import { productionTargets, productionPlan, manualVerification, assertActionsRelease, uploadedVersion, assertDeployedVersion, waitForProductionVerification, assertVersionSettings, assertDenied, checkTokenScope, assertD1ExportReadiness } from './release-actions.mjs';
 import { affected } from './verify-plan.mjs';
@@ -23,7 +25,7 @@ test('production selects changed services only, never PR/branch/docs/tooling or 
   assert.deepEqual(productionPlan(['tooling', 'cloud', 'auth'], context), ['cloud']);
   assert.deepEqual(productionPlan(['downloader', 'container-unit'], context), []);
   assert.deepEqual(productionPlan(['tooling'], context), []);
-  assert.deepEqual(affected(['tools/service-production-preflight.mjs', 'tools/test-operations-regression.mjs']), ['tooling']);
+  assert.deepEqual(affected(['tools/service-production-preflight.mjs']), ['tooling']);
   assert.deepEqual(productionPlan(affected(['tcloud-windows/src/TCloud.Sync.Core/SyncPlanner.cs']), context), []);
   assert.deepEqual(affected(['tools/test-password-auth.mjs']), ['auth']);
   assert.deepEqual(productionPlan(affected(['tools/test-password-auth.mjs', 'billing-worker/public/billing.js', 'tools/verify-plan.mjs']), context), ['billing'],
@@ -54,6 +56,37 @@ test('production selects changed services only, never PR/branch/docs/tooling or 
   assert.ok(manualVerification('security').includes('auth'));
   assert.deepEqual(manualVerification('site'), ['site']);
 });
+test('new automatic releases verify the existing deployment status and bound resources', async () => {
+  for (const [target, path] of [['portfolio', 'asset-report'], ['workout', 'workout'], ['study-log', 'study-log']]) {
+    const worker = new URL(`../${target}-worker/`, import.meta.url);
+    const config = JSON.parse(readFileSync(new URL('wrangler.jsonc', worker), 'utf8'));
+    const migrations = readdirSync(new URL('migrations/', worker)).filter(name => name.endsWith('.sql'));
+    const settings = { bindings: [
+      { name: 'DB', type: 'd1', id: config.d1_databases[0].database_id },
+      { name: 'SESSION_SECRET', type: 'secret_text' },
+      { name: 'SECURITY', type: 'service', service: 't-room-security' },
+      { name: 'SECURITY_AUDIT', type: 'queue' },
+      ...(config.r2_buckets || []).map(bucket => ({ name: bucket.binding, type: 'r2_bucket', bucket_name: bucket.bucket_name }))
+    ] };
+    const directory = fileURLToPath(worker);
+    await serviceProductionPreflight(target, directory, config, settings, async (url, init) => {
+      assert.equal(url, `https://tanaka-note.com/${path}/api/deployment-status`);
+      assert.equal(init.method, undefined, 'schema check uses GET');
+      return Response.json({ migrations });
+    });
+    await assert.rejects(serviceProductionPreflight(target, directory, config, settings, async () => new Response(null, { status: 503 })), /schema preflight unavailable/);
+    assert.throws(() => assertServiceProductionReady(target, config, settings, [...migrations, 'unreviewed.sql'], migrations), /Production D1 migrations/);
+    assert.throws(() => assertServiceProductionReady(target, { ...config, vars: {} }, settings, migrations, migrations), /passkey configuration/);
+    if (target === 'study-log') {
+      for (const bucket of config.r2_buckets) {
+        const wrongBucket = { bindings: settings.bindings.map(binding => binding.name === bucket.binding
+          ? { ...binding, bucket_name: 'other-bucket' } : binding) };
+        assert.throws(() => assertServiceProductionReady(target, config, wrongBucket, migrations, migrations), /R2 binding/);
+      }
+    }
+  }
+});
+
 test('CI bypass is rejected unless successful CI and checkout are the same main SHA', () => {
   const head='a'.repeat(40);
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'tanaka-note/t-room-site',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',TROOM_CI_RESULT:'success',GITHUB_SHA:head,TROOM_VERIFIED_SHA:head};
