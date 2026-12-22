@@ -62,7 +62,7 @@ assert.match(security, /<title>T-lain セキュリティセンター<\/title>/);
 assert.match(security, /<p class="eyebrow">T-lain<\/p>/);
 
 const cloud = await read("cloud-worker/public/index.html");
-assert.match(cloud, /aria-label="T-lainトップへ"/);
+assert.match(cloud, /<a href="https:\/\/tanaka-note\.com\/">T-lainへ戻る<\/a>/);
 assert.match(cloud, /<div class="service-name">Cloud Storage<\/div>/);
 assert.match(await read("cloud-worker/public/manifest.webmanifest"), /"name": "T-Cloud Storage"/);
 
