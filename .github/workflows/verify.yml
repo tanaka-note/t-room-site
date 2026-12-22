@@ -9,7 +9,7 @@ on:
         description: 'Verify and release one main service (none = verification only)'
         type: choice
         default: none
-        options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar]
+        options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar, portfolio, workout, study-log]
 permissions:
   contents: read
 concurrency:
@@ -57,8 +57,8 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT,`tcloud_windows=${selected.includes('tcloud-windows')}\n`);
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,`## Verify plan\n${selected.join(', ') || 'Documentation only: no tests required'}\n`);
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,`## Production plan\n${production.join(', ') || 'No production deployment selected (or production disabled)'}\n`);
-          if(studyLogLaunch) appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Security, Diary, Billing and Site use the ordered Study Log launch procedure in study-log-worker/README.md.\n');
-          if(workoutLaunch) appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Security, Diary, Billing and Site use the ordered Workout launch procedure in docs/workout-design.md.\n');
+          if(studyLogLaunch) appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Study Log, Security, Diary, Billing and Site use the ordered Study Log launch procedure in study-log-worker/README.md.\n');
+          if(workoutLaunch) appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Workout, Security, Diary, Billing and Site use the ordered Workout launch procedure in docs/workout-design.md.\n');
           JS
   node:
     needs: plan

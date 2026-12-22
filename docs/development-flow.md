@@ -161,7 +161,7 @@ gh run view <run-id> --repo tanaka-note/t-room-site --json jobs,url,headSha,conc
 
 初期設定はGitHubの`production` Environmentをbranch `main`だけに限定し、Environment Secret `CLOUDFLARE_API_TOKEN`とEnvironment変数`CLOUDFLARE_ACCOUNT_ID`を登録する。repository変数`CLOUDFLARE_PRODUCTION_ENABLED=true`で有効化する。無効時はCIだけ実行し、Production planに公開対象なしを明記する。失敗時は同じmainコミットのrunを再実行するか、最新mainから`production_target`を指定する。mainが進んだ古いrunは新規公開を拒否するため、失敗した対象を最新mainで明示再実行して公開漏れを解消する。
 
-専用のaccount-owned tokenは既存の本番13 Worker（`t-room-site/cloud/security/diary/billing/downloader/downloader2/ai/inventory/health/payments/household/calendar`）を個別指定した`Individual Workers Editor`と、同アカウント全体の`Workers Scripts Read`を付与する。後者はWranglerがversion upload後に取得する共通`workers.dev`サブドメインの読取に必要で、個別Worker権限だけではHTTP 403/code 10000で失敗する。アップロード前にもこのAPIを検査して早期停止する。`Workers Scripts Read`は対象外Workerのmetadata/sourceの読取も許可するため、その範囲も含む権限である。アカウント管理、token管理、DNS/ルート編集、D1/R2の直接読み書き権限を追加しない。Editorには対象Workerのコード・binding・設定の変更権限があり、コード変更を通した本番データへの間接的なアクセスまで遮断する権限ではない。mainへの変更内容とCIがその境界になる。[Cloudflareの権限仕様](https://developers.cloudflare.com/workers/authorization/workers/)を参照。初期構築の専用トークンはユーザー指定により期限なしとする。漏えいの疑い・権限変更等で交換する場合は、同じ限定権限の新トークンを発行し、Environment Secretだけを差し替える。値をチャット・Git・ログ・スクリーンショットへ出さない。
+専用のaccount-owned tokenは既存の本番16 Worker（`t-room-site/cloud/security/diary/billing/downloader/downloader2/ai/inventory/health/payments/household/calendar/portfolio/workout/study-log`）を個別指定した`Individual Workers Editor`と、同アカウント全体の`Workers Scripts Read`を付与する。後者はWranglerがversion upload後に取得する共通`workers.dev`サブドメインの読取に必要で、個別Worker権限だけではHTTP 403/code 10000で失敗する。アップロード前にもこのAPIを検査して早期停止する。`Workers Scripts Read`は対象外Workerのmetadata/sourceの読取も許可するため、その範囲も含む権限である。アカウント管理、token管理、DNS/ルート編集、D1/R2の直接読み書き権限を追加しない。Editorには対象Workerのコード・binding・設定の変更権限があり、コード変更を通した本番データへの間接的なアクセスまで遮断する権限ではない。mainへの変更内容とCIがその境界になる。[Cloudflareの権限仕様](https://developers.cloudflare.com/workers/authorization/workers/)を参照。初期構築の専用トークンはユーザー指定により期限なしとする。漏えいの疑い・権限変更等で交換する場合は、同じ限定権限の新トークンを発行し、Environment Secretだけを差し替える。値をチャット・Git・ログ・スクリーンショットへ出さない。
 
 既存のCloudflare Buildsによるsiteの独立した自動公開は停止し、CIを迂回する二重公開を避ける。他の本番WorkerにBuilds連携がないことも初期構築時に確認した。`Disable builds`を解除する場合はCIとの公開順序を再設計する。
 
@@ -198,6 +198,8 @@ HouseholdとCalendarも変更対象だけを自動公開し、手動 production_
 初回だけ旧Workerにdeployment-statusがないため自動preflightは停止する。専用手順として、対象CI成功・最新main・clean checkoutを確認し、既存Wrangler認証でSecret名/bindingとD1のd1_migrationsを読み取る。Household 0005は追加DDL/indexのみで既存レコードを削除しないことをレビューして適用する。該当target全体のbuild freshness検査後に通常のWrangler公開を行い、公開build、active version、deployment-statusを読み戻す。Calendarの初回公開でもBUILD_IDを最新main SHAに設定する。その後、同一mainの失敗したActions公開jobを再実行し、通常のversion upload→100% promotion→公開後照合を確認する。検査を無効化したりActions環境変数を偽装しない。
 
 Weekly cross-service regressionは月曜06:20 JSTと手動実行、週次構成を変更するPRで、auth/backup/household/calendar/security/payments/site、DiaryとCloudの限定smokeの9区分を実行する。共通認証、実Security連携、バックアップの隔離復元、主要画面、家計簿の4規模fixtureを変更の有無によらず確認する。Payments・サイト本体とSecurityにはブラウザとWorker dry-run build、Diaryには401認証失効時の編集内容・セッション消去を含める。production Environment・Secrets・公開jobは使わず、Container/Androidビルド/全CloudメディアE2Eは含めない。結果と失敗traceを14日保管する。通常の変更対象CIは継続する。
+
+資産運用報告（`portfolio`）、ワークアウト（`workout`）、学習記録（`study-log`）も、対象CIが成功したmain pushと手動 `production_target` で自動公開する。既存の本番トークン `t-lain-github-production` の個別Worker Editorに対象3 Workerを追加する。公開中の `/asset-report/api/deployment-status`、`/workout/api/deployment-status`、`/study-log/api/deployment-status` の適用済みマイグレーション名とリポジトリのSQLファイル名を照合する。学習記録では画像の保存・バックアップ用R2 bindingも照合する。DBマイグレーションと初回構築には既存の専用手順を使い、自動公開後は公開中のWorker versionとWeb buildを読み戻す。
 
 ### 共通ログイン画面
 
