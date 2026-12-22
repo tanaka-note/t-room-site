@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const services = ['cloud', 'security', 'diary', 'billing', 'downloader', 'downloader2', 'ai', 'inventory', 'health', 'payments', 'household', 'calendar', 'portfolio', 'workout', 'study-log'];
 export const android = ['android-tcloud', 'android-tcloud-twa', 'android-diary-twa', 'android-ai-chat', 'android-calendar'];
-export const targets = ['tooling', 'site', ...services, 'backup', 'auth', 'container-unit', 'tcloud-windows', ...android];
+export const targets = ['tooling', 'login-ui', 'site', ...services, 'backup', 'auth', 'container-unit', 'tcloud-windows', ...android];
 const retiredTargets = new Set(['ai', 'android-ai-chat', 'container-unit', 'downloader', 'downloader2', 'health']);
 const ciTargets = targets.filter(target => !retiredTargets.has(target));
 const registry = JSON.parse(readFileSync(new URL('../web-apps.json', import.meta.url), 'utf8'));
@@ -22,6 +22,7 @@ export function commands(target) {
   // Downloader's existing check also compiles Python; no Docker or definition refresh.
   const suites = {
     tooling: [node('.', '--test', 'tools/test-development-flow.mjs', 'tools/test-release-actions.mjs', 'tools/test-operations-regression.mjs', 'tools/test-cloud-infrastructure.mjs', 'tools/test-secret-ignore.mjs', 'tools/test-web-app-build-freshness.mjs')],
+    'login-ui': [],
     site: [
       { cwd: '.', script: 'asset-report:test' },
       { cwd: '.', script: 'brand:test' },
@@ -71,6 +72,7 @@ export function commands(target) {
 }
 
 export function browserTests(target) {
+  if (target === 'login-ui') return ['tools/test-login-layout.browser.mjs'];
   if (target === 'study-log') return ['study-log-worker/test/study-log.browser.mjs'];
   if (target === 'workout') return ['workout-worker/test/workout.browser.mjs'];
   if (target === 'portfolio') return ['portfolio-worker/test/portfolio.browser.mjs'];
@@ -95,6 +97,16 @@ export function affected(paths) {
   for (const raw of paths) {
     const path = raw.replaceAll('\\', '/');
     if (/^(docs\/|README\.md$|AGENTS\.md$)/.test(path) || /\.md$/.test(path)) continue;
+    if (/^tools\/(?:login-card|login-contract|test-login-layout\.browser|sync-web-app-builds|check-web-app-builds)\.mjs$/.test(path)) {
+      add('tooling', 'login-ui');
+      continue;
+    }
+    if (registry.apps.some(app => app.entrypoints.includes(path)) || /^tools\/shared\/tlain-login\.(css|js)$/.test(path)) add('login-ui');
+    if (path === 'tools/fixtures/selection-wheel-browser.mjs') { add('workout', 'study-log'); continue; }
+    if (/^tools\/shared\/selection-wheel\.(mjs|css)$/.test(path)) {
+      for (const app of registry.apps) if (app.buildFiles?.includes(path)) add(app.id);
+      continue;
+    }
     if (path.startsWith('tcloud-windows/')) { add('tcloud-windows'); continue; }
     if (['tools/verify-tcloud-windows.mjs', 'tools/build-tcloud-shell-probe.mjs','tools/build-tcloud-windows.mjs'].includes(path)) { add('tooling', 'tcloud-windows'); continue; }
     if (path === 'site-worker/retired-services.mjs') { add('site', 'health'); continue; }
@@ -175,7 +187,7 @@ export function installDirectories(selected) {
   for (const target of selected) {
     if (['site', 'diary', 'calendar', 'workout'].includes(target)) dirs.add('security-worker');
     if (services.includes(target) || target === 'backup') dirs.add(`${target}-worker`);
-    if (['tooling', 'site', 'cloud', 'security', 'diary', 'billing', 'health', 'payments', 'household', 'portfolio', 'workout', 'study-log', 'auth'].includes(target)) dirs.add('diary-worker');
+    if (['tooling', 'login-ui', 'site', 'cloud', 'security', 'diary', 'billing', 'health', 'payments', 'household', 'portfolio', 'workout', 'study-log', 'auth'].includes(target)) dirs.add('diary-worker');
     if (target === 'auth') for (const s of ['security', 'cloud', 'billing']) dirs.add(`${s}-worker`);
   }
   return [...dirs];

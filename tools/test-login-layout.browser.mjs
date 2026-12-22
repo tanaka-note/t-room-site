@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertStandardLoginCard, loginGuidance, loginHome, loginLabel, loginTitles } from './login-card.mjs';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { resolve, dirname, extname, sep } from 'node:path';
@@ -10,8 +11,11 @@ const { chromium } = require('playwright');
 const registry = JSON.parse(await readFile(resolve(root, 'web-apps.json')));
 const apps = [];
 for (const app of registry.apps) {
-  const source = await readFile(resolve(root, app.entrypoints[0]), 'utf8');
-  if (/passkey-login-button/.test(source)) apps.push(app);
+  for (const [index, entrypoint] of app.entrypoints.entries()) {
+    const source = await readFile(resolve(root, entrypoint), 'utf8');
+    assertStandardLoginCard(source, app, { expected: index === 0 && Object.hasOwn(loginTitles, app.id) });
+    if (index === 0 && /passkey-login-button/.test(source)) apps.push(app);
+  }
 }
 const mime = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = createServer(async (req, res) => {
@@ -54,7 +58,9 @@ try {
         const links = card.getByRole('link');
         assert.equal(await links.count(), 1, `${app.id}: the home link is the only link in the regular login card`);
         const home = card.getByRole('link', { name: 'T-lainへ戻る', exact: true });
-        assert.equal(new URL(await home.getAttribute('href'), app.publicUrls[0]).href, 'https://tanaka-note.com/', app.id);
+        assert.equal(await home.getAttribute('href'), loginHome, app.id);
+        assert.equal(await card.locator('h1').innerText(), loginTitles[app.id], app.id);
+        assert.equal(await button.innerText(), loginLabel, app.id);
         const homeFollowsButton = await home.evaluate(link => {
           const login = link.closest('.tlain-login-card').querySelector('.passkey-login-button');
           return Boolean(login.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -69,7 +75,7 @@ try {
         assert.equal(await button.locator('.passkey-icon').count(), 1, `${app.id}: the passkey button must show the key icon`);
       }
       const guidance = card.locator('.tlain-login-guidance');
-      assert.equal(await guidance.innerText(), 'パスキーを使ってログインしてください。', app.id);
+      assert.equal(await guidance.innerText(), loginGuidance, app.id);
       assert.equal(await card.evaluate(el => el.querySelector('h1').nextElementSibling === el.querySelector('.tlain-login-guidance')), true, `${app.id}: service name must precede guidance without an introduction`);
       assert.equal(await guidance.evaluate(el => Boolean(el.compareDocumentPosition(el.closest('.tlain-login-card').querySelector('.passkey-login-button')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, `${app.id}: guidance must precede login button`);
       assert.deepEqual(await card.locator('p:not(.tlain-login-guidance):not(.eyebrow):not(.tlain-login-brand):not(.step-label):not([role="status"]):not([role="alert"])').allTextContents().then(texts => texts.map(text => text.trim()).filter(Boolean)), [], `${app.id}: no service introduction in login card`);

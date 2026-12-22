@@ -1,3 +1,4 @@
+import { assertStandardLoginCard } from "./login-card.mjs";
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -9,6 +10,7 @@ export async function assertLoginContract(source, app, workspace) {
   assert.match(source, /class="[^"]*\btlain-login-view\b/, `${app.id}: common login view is required`);
   assert.match(source, /class="[^"]*\btlain-login-card\b/, `${app.id}: common login card is required`);
   assert.match(source, /class="[^"]*\btlain-login-guidance\b/, `${app.id}: common login guidance is required`);
+  assertStandardLoginCard(source, app);
   for (const file of ['tlain-login.css', 'tlain-login.js']) {
     assert.ok(source.includes(file + '?v='), `${app.id}: versioned ${file} is required`);
     const canonical = `tools/shared/${file}`;

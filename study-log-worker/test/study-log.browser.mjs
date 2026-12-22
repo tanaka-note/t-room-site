@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { applyMovingWheelOnBackdrop } from '../../tools/fixtures/selection-wheel-browser.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -83,13 +84,38 @@ try {
 
   await main.getByRole('button', { name: '学習を記録' }).click();
   const activity = page.locator('#activity-dialog');
-  await activity.locator('#activity-date').click();
-  await page.locator('#date-wheel-dialog[open]').waitFor();
-  await page.getByRole('button', { name: '完了', exact: true }).click();
-  await activity.locator('#activity-hours').click();
-  await page.getByRole('listbox', { name: '時間' }).press('ArrowDown');
-  await page.getByRole('button', { name: '決定', exact: true }).click();
-  assert.equal(await activity.locator('#activity-hours').innerText(), '1時間');
+  const date = activity.locator('#activity-date');
+  const initialDate = await date.inputValue();
+  const day = Number(initialDate.slice(-2));
+  const direction = day > 2 ? -1 : 1;
+  await date.click();
+  const dayColumn = page.getByRole('listbox', { name: '日', exact: true });
+  await applyMovingWheelOnBackdrop(page, dayColumn, {
+    before: day + '日', next: (day + direction) + '日', direction
+  });
+  assert.equal(await date.inputValue(), initialDate.slice(0, -2) + String(day + direction).padStart(2, '0'));
+  await date.click();
+  await dayColumn.press(direction > 0 ? 'ArrowUp' : 'ArrowDown');
+  await dayColumn.press('Enter');
+  await page.locator('#picker-dialog').waitFor({ state: 'hidden' });
+  assert.equal(await date.inputValue(), initialDate);
+  for (const [id, unit] of [['activity-hours', '時間'], ['activity-minutes', '分']]) {
+    const control = activity.locator('#' + id);
+    const column = page.getByRole('listbox', { name: unit, exact: true });
+    await control.click();
+    await applyMovingWheelOnBackdrop(page, column, { before: '0' + unit, next: '1' + unit });
+    assert.equal(await control.innerText(), '1' + unit);
+    await control.click();
+    await column.press('ArrowDown');
+    await column.press('Escape');
+    await page.locator('#picker-dialog').waitFor({ state: 'hidden' });
+    assert.equal(await control.innerText(), '1' + unit);
+  }
+  await activity.locator('#activity-minutes').click();
+  const minutes = page.getByRole('listbox', { name: '分', exact: true });
+  await minutes.press('Home');
+  await minutes.press('Enter');
+  await page.locator('#picker-dialog').waitFor({ state: 'hidden' });
   await activity.getByRole('button', { name: '学習時間を保存' }).click();
   await page.getByRole('button', { name: '学習履歴', exact: true }).click();
   await main.getByText('累計 1時間30分', { exact: true }).waitFor();

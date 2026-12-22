@@ -10,6 +10,7 @@ import { localConfig } from './local-dev.mjs';
 import { assertPreviewSafe, prepareReleaseDependencies, releaseProfile } from './release.mjs';
 import { safeEvent } from './worker-logs.mjs';
 import { normalizeTextForHash } from './web-app-registry.mjs';
+import { assertStandardLoginCard } from './login-card.mjs';
 
 test('Diary sealed trust and backup protocol changes also verify their Backup Worker consumer',()=>{
   for(const path of ['diary-worker/e2ee/trust.mjs','diary-worker/e2ee/backup.mjs'])assert.ok(affected([path]).includes('backup'),path);
@@ -60,6 +61,24 @@ test('asset report data, rendering, update tools and tests always select the sta
   }
   assert.ok(commands('site').some(command => command.script === 'asset-report:test'));
   assert.ok(browserTests('site').includes('tools/test-asset-report-retirement.browser.mjs'));
+});
+
+test('login and selection changes select shared interaction tests without a public site release', () => {
+  assert.deepEqual(affected(['workout-worker/public/index.html']), ['login-ui', 'workout']);
+  assert.deepEqual(affected(['billing-worker/public/index.html']), ['login-ui', 'billing']);
+  assert.deepEqual(affected(['tools/shared/selection-wheel.mjs']), ['workout', 'study-log']);
+  assert.deepEqual(affected(['tools/fixtures/selection-wheel-browser.mjs']), ['workout', 'study-log']);
+  assert.deepEqual(browserTests('login-ui'), ['tools/test-login-layout.browser.mjs']);
+});
+
+test('a login card with a changed destination fails the committed HTML check', () => {
+  const source = readFileSync(resolve(root, 'cloud-worker/public/index.html'), 'utf8');
+  const app = { id: 'cloud' };
+  assertStandardLoginCard(source, app, { expected: true });
+  assert.throws(() => assertStandardLoginCard(
+    source.replace('href="https://tanaka-note.com/">T-lainへ戻る', 'href="/security/">T-lainへ戻る'), app
+  ), /regenerate the standard login card/);
+  assert.throws(() => assertStandardLoginCard('<p>ログイン</p>', app, { expected: true }), /login card heading region/);
 });
 
 test('diary JavaScript changes select read-only build freshness verification before regressions', () => {
