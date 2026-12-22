@@ -1,1 +1,1 @@
-export const APP_BUILD_ID = "study-log-52bc5aba7b56";
+export const APP_BUILD_ID = "study-log-6174264767e0";

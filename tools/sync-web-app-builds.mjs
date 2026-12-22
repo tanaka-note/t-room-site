@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { loginTitles, renderLoginCard } from "./login-card.mjs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appsForTarget, loadWebAppRegistry, syncContentHashApp } from "./web-app-registry.mjs";
@@ -5,7 +7,20 @@ import { appsForTarget, loadWebAppRegistry, syncContentHashApp } from "./web-app
 export async function syncWebApps({ registry, target, baseDirectory, sync = syncContentHashApp }) {
   const results = [];
   for (const app of appsForTarget(registry, target)) {
-    results.push(await sync(app, registry.contract, baseDirectory));
+    const rendered = [];
+    if (Object.hasOwn(loginTitles, app.id)) {
+      const entrypoint = app.entrypoints[0];
+      const path = resolve(baseDirectory ?? fileURLToPath(new URL("../", import.meta.url)), entrypoint);
+      const source = await readFile(path, "utf8");
+      const html = renderLoginCard(source, app);
+      if (html !== source) {
+        await writeFile(path, html);
+        rendered.push(entrypoint);
+      }
+    }
+    const result = await sync(app, registry.contract, baseDirectory);
+    result.changed = [...new Set([...rendered, ...result.changed])];
+    results.push(result);
   }
   return results;
 }

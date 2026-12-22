@@ -1,3 +1,7 @@
+const firstYear = 1900;
+const lastYear = 9999;
+const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
 const dialogId = 'picker-dialog';
 const rowHeight = 44;
 const radius = 25;
@@ -148,13 +152,65 @@ export function createSelectionPicker(navigation, blocked) {
 
   function apply() {
     if (!active || blocked()) return;
-    finish(active.columns.map(column => column.value()));
+    finish(selectedValues());
   }
 
-  navigation.register(dialogId, { blocked, backdrop: apply, onClose: reset });
+  const selectedValues = () => active?.columns.map(column => column.value());
+  navigation.register(dialogId, {
+    blocked,
+    captureBackdrop: () => ({ selection: active, values: selectedValues() }),
+    backdrop(pressed) {
+      if (active && pressed?.selection === active && !blocked()) finish(pressed.values);
+    },
+    onClose: reset
+  });
   document.getElementById('picker-done').onclick = apply;
   if (alternateButton) alternateButton.onclick = () => {
     if (active?.alternate && !blocked()) finish(active.alternate);
   };
-  return { open, reset, wheel: options => wheel(options, apply) };
+  const makeWheel = options => wheel(options, apply);
+
+  function openDate(input, label) {
+    const mode = input.dataset.dateWheelMode;
+    const picker = globalThis.TRoomDatePicker;
+    const draft = picker.parseValue(input.value, mode);
+    if (!draft) return;
+    let day;
+    const resizeDay = () => day?.resize(daysInMonth(draft.year, draft.month));
+    const year = makeWheel({
+      key: 'year', label: '年', minimum: firstYear, maximum: lastYear, initial: draft.year,
+      text: value => value + '年',
+      onChange: value => { draft.year = value; resizeDay(); }
+    });
+    const month = makeWheel({
+      key: 'month', label: '月', minimum: 1, maximum: 12, initial: draft.month,
+      text: value => value + '月',
+      onChange: value => { draft.month = value; resizeDay(); }
+    });
+    const columns = [year, month];
+    if (mode === 'date') {
+      day = makeWheel({
+        key: 'day', label: '日', minimum: 1, maximum: daysInMonth(draft.year, draft.month), initial: draft.day,
+        text: value => value + '日'
+      });
+      columns.push(day);
+    }
+    open(label || (mode === 'month' ? '対象月' : '日付'), columns, ([year, month, day = 1]) => {
+      const value = picker.formatValue({ year, month, day: Math.min(day, daysInMonth(year, month)) }, mode);
+      if (input.value === value) return;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+
+  function bindDate(input, label) {
+    input.addEventListener('click', () => openDate(input, label));
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Tab') return;
+      event.preventDefault();
+      if (['Enter', ' '].includes(event.key)) openDate(input, label);
+    });
+  }
+  return { open, reset, bindDate, wheel: makeWheel };
 }

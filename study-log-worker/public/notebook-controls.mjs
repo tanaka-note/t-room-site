@@ -43,7 +43,7 @@ export function createNotebookControls(navigation, api, timeSaved, search) {
     if (await navigation.close('activity-discard-dialog')) await navigation.close('activity-dialog', { force: true });
   };
   globalThis.TRoomDatePicker.setNavigation(navigation);
-  globalThis.TRoomDateWheel.initialize(navigation, () => pending);
+  picker.bindDate($('activity-date'), '学習日');
   const form = $('activity-form');
   const save = form.querySelector('[type=submit]');
   let previous;

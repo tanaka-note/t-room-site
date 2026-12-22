@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { applyMovingWheelOnBackdrop } from '../../tools/fixtures/selection-wheel-browser.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -156,20 +157,19 @@ try {
   await page.locator('#picker-dialog').waitFor({ state: 'hidden' });
   assert.equal(Number((await page.locator('#day-date').inputValue()).slice(-2)), day);
 
-  for (const [field, before, after] of [
-    ['weight', '1 kg', '2 kg'], ['reps', '12', '13'], ['sets', '1', '2']
+  for (const [field, before, next, display] of [
+    ['weight', '1 kg', '2 kg', '2 kg'], ['reps', '12', '13', '13回'], ['sets', '1', '2', '2セット']
   ]) {
-    const selector = '#picker-columns .picker-column';
-    await page.locator('[data-field=' + field + ']').click();
-    assert.equal(await page.locator(selector).count(), 1);
-    await expectWheelOption(selector, before);
-    await page.locator(selector).hover();
-    await page.mouse.wheel(0, 480);
-    await expectWheelOption(selector, after);
-    await page.mouse.wheel(0, -480);
-    await expectWheelOption(selector, before);
+    const control = page.locator('[data-field=' + field + ']');
+    await control.click();
+    assert.equal(await wheelColumn.count(), 1);
+    await applyMovingWheelOnBackdrop(page, wheelColumn, { before, next });
+    assert.equal(await control.textContent(), display);
+    await control.click();
+    await wheelColumn.press('ArrowDown');
     await page.locator('[data-close=picker-dialog]').click();
-    await page.locator('#picker-dialog').waitFor({ state: 'hidden' });
+    await picker.waitFor({ state: 'hidden' });
+    assert.equal(await control.textContent(), display);
   }
 
   async function wheel(field, keys, backdrop = false) {
@@ -184,10 +184,9 @@ try {
       await picker.waitFor({ state: 'hidden' });
     }
   }
-  await wheel('weight', ['PageDown','PageDown','ArrowDown'], true);
+  await wheel('weight', ['PageDown','PageDown'], true);
   assert.equal(await page.locator('[data-field=weight]').textContent(), '12 kg');
-  await wheel('sets', ['ArrowDown'], true);
-  assert.equal(await page.locator('[data-field=sets]').textContent(), '2セット');
+  await wheel('reps', ['ArrowUp'], true);
   await page.getByRole('button', { name: '記録を追加', exact: true }).click();
   assert.equal(await page.locator('#day-lines .item').count(), 1);
   assert.equal(await page.locator('#day-lines .exercise-record').count(), 2);

@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { assertStandardLoginCard, loginTitles } from "./login-card.mjs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appsForTarget, inspectBuildFreshness, loadWebAppRegistry } from "./web-app-registry.mjs";
@@ -5,7 +7,18 @@ import { appsForTarget, inspectBuildFreshness, loadWebAppRegistry } from "./web-
 export async function checkWebAppBuilds({ registry, target, baseDirectory, inspect = inspectBuildFreshness }) {
   const results = [];
   for (const app of appsForTarget(registry, target)) {
-    results.push(await inspect(app, registry.contract, baseDirectory));
+    const result = await inspect(app, registry.contract, baseDirectory);
+    if (Object.hasOwn(loginTitles, app.id)) {
+      const file = app.entrypoints[0];
+      const source = await readFile(resolve(baseDirectory ?? fileURLToPath(new URL("../", import.meta.url)), file), "utf8");
+      try {
+        assertStandardLoginCard(source, app, { expected: true });
+      } catch (error) {
+        result.issues.push({ file, kind: "login-card", actual: error.message.split("\n")[0] });
+        result.fresh = false;
+      }
+    }
+    results.push(result);
   }
   return results;
 }

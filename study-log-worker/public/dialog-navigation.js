@@ -113,7 +113,10 @@
         return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
       };
       dialog.addEventListener("pointerdown", event => {
-        start = outside(event) ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+        start = outside(event) ? {
+          id: event.pointerId, x: event.clientX, y: event.clientY,
+          value: record.captureBackdrop?.()
+        } : null;
       });
       dialog.addEventListener("pointerup", event => {
         const pressed = start;
@@ -121,7 +124,7 @@
         if (!pressed || pressed.id !== event.pointerId || !outside(event) || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 8) return;
         event.preventDefault();
         event.stopPropagation();
-        if (record.backdrop) record.backdrop();
+        if (record.backdrop) record.backdrop(pressed.value);
         else close(id, { reason: "backdrop" });
       });
       dialog.addEventListener("pointercancel", () => { start = null; });
