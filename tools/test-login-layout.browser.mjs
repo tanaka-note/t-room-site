@@ -50,6 +50,24 @@ try {
       await button.waitFor({ state: 'visible' });
       const card = button.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," tlain-login-card ")]').first();
       await card.waitFor({ state: 'visible' });
+      if (app.id !== 'security') {
+        const links = card.getByRole('link');
+        assert.equal(await links.count(), 1, `${app.id}: the home link is the only link in the regular login card`);
+        const home = card.getByRole('link', { name: 'T-lainへ戻る', exact: true });
+        assert.equal(new URL(await home.getAttribute('href'), app.publicUrls[0]).href, 'https://tanaka-note.com/', app.id);
+        const homeFollowsButton = await home.evaluate(link => {
+          const login = link.closest('.tlain-login-card').querySelector('.passkey-login-button');
+          return Boolean(login.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
+        });
+        assert.ok(homeFollowsButton, `${app.id}: the home link must follow the login button`);
+        const brand = card.getByText('T-lain', { exact: true });
+        const brandPrecedesTitle = await brand.evaluate(label => {
+          const title = label.closest('.tlain-login-card').querySelector('h1');
+          return Boolean(label.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING);
+        });
+        assert.ok(brandPrecedesTitle, `${app.id}: T-lain must precede the service name`);
+        assert.equal(await button.locator('.passkey-icon').count(), 1, `${app.id}: the passkey button must show the key icon`);
+      }
       const guidance = card.locator('.tlain-login-guidance');
       assert.equal(await guidance.innerText(), 'パスキーを使ってログインしてください。', app.id);
       assert.equal(await card.evaluate(el => el.querySelector('h1').nextElementSibling === el.querySelector('.tlain-login-guidance')), true, `${app.id}: service name must precede guidance without an introduction`);
