@@ -34,6 +34,10 @@ export default class StudyLogWorker extends WorkerEntrypoint {
 async function route(request, env, url, path) {
   if (!path.startsWith('/api/')) return assetResponse(request, env, url, path);
   if (path === '/api/app-version' && request.method === 'GET') return json({ build: BUILD });
+  if (path === '/api/deployment-status' && request.method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT name FROM d1_migrations ORDER BY id').all();
+    return json({ migrations: results.map(row => row.name) });
+  }
   requireSessionSecret(env.SESSION_SECRET, HttpError);
   const imagePath = matchImagePath(path);
   const imageUpload = request.method === 'PUT' && imagePath?.image;

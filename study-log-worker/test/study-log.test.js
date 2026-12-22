@@ -10,6 +10,19 @@ const newRecord = overrides => ({
   subject: 'contributions', minutes: 80, scope: '延納 テキストＡ', points: '納期限を理解した', ...overrides
 });
 
+test('deployment status lists only applied migration filenames without a login', async t => {
+  const client = fixture();
+  t.after(client.close);
+  assert.equal((await client.request('/deployment-status')).status, 503);
+  client.db.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+  client.db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run('0001_study_log.sql');
+  const response = await client.request('/deployment-status');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(await response.json(), { migrations: ['0001_study_log.sql'] });
+  assert.equal((await client.request('/deployment-status', {})).status, 401);
+});
+
 test('records require a live owner passkey session, same-origin writes, and matching tab context', async t => {
   const client = fixture();
   t.after(client.close);
