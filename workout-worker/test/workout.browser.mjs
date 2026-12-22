@@ -76,6 +76,8 @@ try {
   const chooseExercise = label => chooseOption('#day-exercise', label);
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
+  const home = page.locator('#login-view').getByRole('link', { name: 'T-lainへ戻る', exact: true });
+  assert.equal(await home.getAttribute('href'), 'https://tanaka-note.com/');
   await page.locator('#login').click();
   await page.waitForFunction(() => document.querySelector('#all-count').textContent === '0日', null, { timeout: 15000 });
   assert.equal(await page.locator('#display-name').textContent(), '田中宏知');

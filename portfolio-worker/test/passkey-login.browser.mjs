@@ -40,8 +40,7 @@ export async function verifyPasskeyLogin(browser,url,state){
    const home = panel.getByRole('link', {name:'T-lainへ戻る', exact:true});
    assert.ok(await home.isVisible());
    assert.equal(await home.getAttribute('href'), 'https://tanaka-note.com/');
-   const recovery = panel.getByRole('navigation', {name:'パスキーの登録・復旧'});
-   assert.equal(await recovery.getByRole('link').getAttribute('href'), '/security/');
+   assert.equal(await panel.getByRole('link').count(), 1);
    assert.equal(await button.locator('.passkey-icon').count(), 1);
    assert.equal(await button.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(87, 114, 99)');
    await button.focus();
