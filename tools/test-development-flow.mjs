@@ -10,6 +10,7 @@ import { localConfig } from './local-dev.mjs';
 import { assertPreviewSafe, prepareReleaseDependencies, releaseProfile } from './release.mjs';
 import { safeEvent } from './worker-logs.mjs';
 import { normalizeTextForHash } from './web-app-registry.mjs';
+import { productionPlan } from './release-actions.mjs';
 
 test('Diary sealed trust and backup protocol changes also verify their Backup Worker consumer',()=>{
   for(const path of ['diary-worker/e2ee/trust.mjs','diary-worker/e2ee/backup.mjs'])assert.ok(affected([path]).includes('backup'),path);
@@ -203,6 +204,26 @@ test('CI plans keep cumulative branch changes and main reversions without select
     }
     const closure = commit('site-worker/retired-services.mjs', 'retired route response');
     assert.deepEqual(ciPlan({ ...main, base: closure + '^', head: closure }, dir), ['site']);
+    const siteApp = { id: 'site', deployTarget: 't-room-site' };
+    const diaryApp = { id: 'diary', deployTarget: 't-room-diary' };
+    const registry = (apps, schemaVersion = 1) => JSON.stringify({ schemaVersion, apps });
+    const releaseBase = commit('web-apps.json', registry([siteApp, diaryApp]));
+    commit('cloud-worker/public/cloud.js', 'cloud photo sharing');
+    commit('diary-worker/public/diary.js', 'diary photo sharing');
+    const diaryAsset = { ...diaryApp, assetCopies: [{ source: 'cloud-worker/public/photo.js', copy: 'diary-worker/public/photo.js' }] };
+    const releaseHead = commit('web-apps.json', registry([siteApp, diaryAsset]));
+    const release = (before, after) => {
+      const context = { ...main, base: before, head: after, enabled: true };
+      return productionPlan(ciPlan(context, dir), context, dir);
+    };
+    assert.deepEqual(ciPlan({ ...main, base: releaseBase, head: releaseHead }, dir), ['site', 'cloud', 'diary']);
+    assert.deepEqual(release(releaseBase, releaseHead), ['cloud', 'diary']);
+    const siteContent = commit('index.html', 'changed site');
+    assert.deepEqual(release(releaseBase, siteContent), ['site', 'cloud', 'diary']);
+    const siteRegistry = commit('web-apps.json', registry([{ ...siteApp, cachePrefix: 'new-' }, diaryAsset]));
+    assert.deepEqual(release(siteContent, siteRegistry), ['site']);
+    const sharedRegistry = commit('web-apps.json', registry([{ ...siteApp, cachePrefix: 'new-' }, diaryAsset], 2));
+    assert.deepEqual(release(siteRegistry, sharedRegistry), ['site']);
     const retiredTargets = ['ai', 'android-ai-chat', 'container-unit', 'downloader', 'downloader2', 'health'];
     assert.deepEqual(ciPlan({ event: 'workflow_dispatch' }, dir), targets.filter(target => !retiredTargets.includes(target)));
     assert.throws(() => ciPlan({ ...branch, defaultBranch: 'missing-ref' }, dir));

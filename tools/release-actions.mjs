@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { root, affected } from './verify-plan.mjs';
 import { loadWebAppRegistry } from './web-app-registry.mjs';
 import { serviceProductionPaths, serviceProductionPreflight } from './service-production-preflight.mjs';
@@ -25,7 +26,18 @@ function addsSecurityMigration({ event, ref, base, head }, file) {
     : ['diff', '--name-only', '--diff-filter=A', base, head, '--', migration];
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim() === migration;
 }
-export function productionPlan(selected, { event, ref, requested = 'none', enabled = false, workoutLaunch = false, studyLogLaunch = false }) {
+function registryOnlySelectsSiteVerification(base, head, cwd) {
+  if (!base || !head || /^0+$/.test(base)) return false;
+  const paths = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', base, head, '--'], { cwd, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const registryPath = 'web-apps.json';
+  if (!paths.includes(registryPath) || affected(paths.filter(path => path !== registryPath)).includes('site')) return false;
+  const siteRegistry = revision => {
+    const { apps, ...sharedSettings } = JSON.parse(execFileSync('git', ['show', `${revision}:${registryPath}`], { cwd, encoding: 'utf8' }));
+    return { sharedSettings, apps: apps.filter(app => app.deployTarget === 't-room-site') };
+  };
+  return isDeepStrictEqual(siteRegistry(base), siteRegistry(head));
+}
+export function productionPlan(selected, { event, ref, base, head, requested = 'none', enabled = false, workoutLaunch = false, studyLogLaunch = false }, cwd = root) {
   if (ref !== 'refs/heads/main' || !enabled) return [];
   if (event === 'workflow_dispatch') {
     if (requested === 'none') return [];
@@ -33,10 +45,11 @@ export function productionPlan(selected, { event, ref, requested = 'none', enabl
     return [requested];
   }
   if (event !== 'push') return [];
-  const ordered = new Set(workoutLaunch || studyLogLaunch ? ['site', 'security', 'diary', 'billing'] : []);
-  if (workoutLaunch) ordered.add('workout');
-  if (studyLogLaunch) ordered.add('study-log');
-  return productionTargets.filter(target => selected.includes(target) && !ordered.has(target));
+  const excluded = new Set(workoutLaunch || studyLogLaunch ? ['site', 'security', 'diary', 'billing'] : []);
+  if (workoutLaunch) excluded.add('workout');
+  if (studyLogLaunch) excluded.add('study-log');
+  if (selected.includes('site') && !excluded.has('site') && registryOnlySelectsSiteVerification(base, head, cwd)) excluded.add('site');
+  return productionTargets.filter(target => selected.includes(target) && !excluded.has(target));
 }
 export function manualVerification(target) {
   workerName(target);
