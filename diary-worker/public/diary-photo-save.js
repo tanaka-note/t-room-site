@@ -81,6 +81,7 @@ export function createPhotoSaveManager({ api, fetchPhoto = globalThis.fetch.bind
   let method = photoSaveMethod(), fallbackAvailable = false, downloadUrl = null;
   let closing = false;
   const operations = new Set();
+  const shareMultiple = Boolean(globalThis.TlainIPhonePhotoShare?.isIPhone());
   function clearFiles() {
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = null; files = []; batch = [];
@@ -118,7 +119,7 @@ export function createPhotoSaveManager({ api, fetchPhoto = globalThis.fetch.bind
     nodes.help.textContent = method === "folder" ? job && !job.folderName
       ? "前回の保存先フォルダを選んでください。未完了の元画像を保存します。同名ファイルは上書きしません。"
       : `保存先の親フォルダを選んでください。その中の「${job?.folderName || photoSaveFolderName(nodes.from.value, nodes.to.value)}」へ元画像を保存します。新規保存で同名フォルダがある場合は連番にします。`
-      : method === "share" ? "写真を1枚ずつ保存します。端末の保存画面で保存し、保存できたことを確認して次へ進んでください。元ファイルをそのまま残す場合は「ファイルに保存」を選んでください。"
+      : method === "share" ? `${shareMultiple ? "複数の写真をまとめて共有画面に渡します。" : "写真を1枚ずつ保存します。"}「画像を保存」を選び、写真アプリに保存できたことを確認して次へ進んでください。`
       : "写真を1枚ずつダウンロードします。保存できたことを確認して次へ進んでください。フォルダへまとめて保存する場合はPC版Chrome・Edgeをご利用ください。";
   }
   function suspend() {
@@ -210,10 +211,10 @@ export function createPhotoSaveManager({ api, fetchPhoto = globalThis.fetch.bind
     nodes.dialog.scrollTop = 0; render();
   }
   function chooseBatch() {
-    const id = pending()[0];
-    const photo = photos.find(photo => photo.id === id);
-    if (!photo) throw new Error("対象の写真が変更されました。期間を選び直してください。");
-    return [photo];
+    const canGroup = method === "share" && shareMultiple;
+    const candidates = pending().slice(0, canGroup ? 10 : 1).map(id => photos.find(photo => photo.id === id));
+    if (!candidates.length || candidates.some(photo => !photo)) throw new Error("対象の写真が変更されました。期間を選び直してください。");
+    return canGroup ? globalThis.TlainIPhonePhotoShare.batch(candidates, photo => photo.originalSize) : candidates;
   }
   async function original(photo, version) {
     const response = await fetchPhoto(`/diary/api/photos/${photo.id}/original?download=1`, {
@@ -286,16 +287,19 @@ export function createPhotoSaveManager({ api, fetchPhoto = globalThis.fetch.bind
         phase = "done"; message = "元画像の保存が完了しました。";
       } else {
         batch = chooseBatch();
-        const photo = batch[0];
-        const response = await original(photo, version);
-        const blob = await response.blob(); assertCurrent(version);
-        if (blob.size !== photo.originalSize) throw new Error("取得した元画像のサイズが一致しません。もう一度お試しください。");
-        files = [new File([blob], photo.saveName, { type: photo.contentType || blob.type })];
+        const prepared = [];
+        for (const photo of batch) {
+          const response = await original(photo, version);
+          const blob = await response.blob(); assertCurrent(version);
+          if (blob.size !== photo.originalSize) throw new Error("取得した元画像のサイズが一致しません。もう一度お試しください。");
+          prepared.push(new File([blob], photo.saveName, { type: photo.contentType || blob.type }));
+        }
+        files = prepared;
         if (method === "share" && !navigator.canShare({ files })) {
           fallbackAvailable = true;
           throw new Error("この写真は端末の保存画面へ渡せません。「1枚ずつダウンロードする」をお試しください。");
         }
-        phase = "ready"; message = "元画像を1枚準備しました。「この写真を保存」を押してください。";
+        phase = "ready"; message = `元画像を${files.length}枚準備しました。「この写真を保存」を押してください。`;
       }
       if (!nodes.dialog.open) onNotice(message);
     } catch (error) {
@@ -325,7 +329,7 @@ export function createPhotoSaveManager({ api, fetchPhoto = globalThis.fetch.bind
           link.hidden = true; document.body.append(link); link.click(); link.remove();
         }
         phase = "confirm";
-        message = "1枚を保存画面へ渡しました。実際に保存できたことを確認してください。";
+        message = `${files.length}枚を保存画面へ渡しました。実際に保存できたことを確認してください。`;
       } catch (error) {
         if (current(version)) {
           message = error.name === "AbortError" ? "保存画面を閉じました。もう一度開けます。" : "保存画面を開けませんでした。「1枚ずつダウンロードする」をお試しください。";

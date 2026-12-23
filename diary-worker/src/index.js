@@ -666,6 +666,7 @@ async function serveAsset(request, env, url, path) {
     ["/diary-photo-images.js", "/diary-photo-images.js"],
     ["/diary-photo-viewer.js", "/diary-photo-viewer.js"],
     ["/diary-photo-save.js", "/diary-photo-save.js"],
+    ["/iphone-photo-share.js", "/iphone-photo-share.js"],
     ["/diary-rich-text.js", "/diary-rich-text.js"],
     ["/diary-search.js", "/diary-search.js"],
     ["/diary-weather.js", "/diary-weather.js"],

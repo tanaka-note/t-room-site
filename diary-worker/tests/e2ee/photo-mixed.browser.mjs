@@ -118,6 +118,25 @@ try{
   await page.waitForFunction(()=>document.querySelector('#photo-viewer-image').naturalWidth>0&&document.querySelector('#photo-viewer-status').hidden);
   const event=page.waitForEvent('download');await page.click('#photo-download-original');const download=await event;
   const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),png);assert.equal(download.suggestedFilename(),'new-private.png');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "iPhone" });
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+    Object.defineProperty(navigator, "share", { configurable: true, value: async ({files}) => {
+      const active = navigator.userActivation.isActive;
+      window.__originalShare = await Promise.all(files.map(async file => ({
+        active, name: file.name, type: file.type, bytes: [...new Uint8Array(await file.arrayBuffer())]
+      })));
+    } });
+  });
+  assert.equal(await page.locator('#photo-download-original').textContent(), '元画質で保存');
+  await page.click('#photo-download-original');
+  await page.waitForFunction(() => document.querySelector('#photo-original-save-status').textContent.includes('1枚を準備'));
+  await page.click('#photo-download-original');
+  await page.waitForFunction(() => window.__originalShare);
+  assert.deepEqual(await page.evaluate(() => window.__originalShare), [
+    { active: true, name: 'new-private.png', type: 'image/png', bytes: [...png] }
+  ]);
+  await page.evaluate(() => { delete navigator.userAgent; delete navigator.share; delete navigator.canShare; });
   await page.keyboard.press('ArrowLeft');await page.waitForFunction(()=>document.querySelector('#photo-viewer-file').textContent.includes('legacy.png')&&document.querySelector('#photo-viewer-status').hidden);
   const legacyDownload=page.waitForEvent('download');await page.click('#photo-download-original');const oldDownload=await legacyDownload;const oldChunks=[];for await(const chunk of await oldDownload.createReadStream())oldChunks.push(chunk);assert.deepEqual(Buffer.concat(oldChunks),png);
   await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.querySelector('#photo-viewer-file').textContent.includes('new-private.png')&&document.querySelector('#photo-viewer-status').hidden);

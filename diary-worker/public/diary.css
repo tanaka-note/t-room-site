@@ -1983,6 +1983,12 @@ img[data-photo-state="ready"][src] ~ .diary-photo-placeholder {
   text-decoration: none;
 }
 
+.photo-viewer-actions #photo-original-save-status {
+  flex-basis: 100%;
+  white-space: normal;
+  text-align: right;
+}
+
 .date-wheel-dialog {
   position: fixed;
   inset: auto 0 0;

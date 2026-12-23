@@ -61,11 +61,11 @@
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>T-Cloud Secure Share</title>
   <link rel="icon" href="/cloud/icons/icon-192-v2.png?rev=20260810-2" sizes="192x192" type="image/png">
-  <link rel="stylesheet" href="/cloud/share.css?v=cloud-85d89a07aa78">
-  <meta name="troom-app-build" content="cloud-85d89a07aa78">
+  <link rel="stylesheet" href="/cloud/share.css?v=cloud-cf417eeb74bf">
+  <meta name="troom-app-build" content="cloud-cf417eeb74bf">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="/cloud/media-worker.js?v=cloud-85d89a07aa78">
-  <meta name="tcloud-build" content="cloud-85d89a07aa78">
+  <meta name="troom-service-worker" content="/cloud/media-worker.js?v=cloud-cf417eeb74bf">
+  <meta name="tcloud-build" content="cloud-cf417eeb74bf">
 </head>
 <body>
   <main class="share-shell">
@@ -104,7 +104,7 @@
         <span id="share-result-count" role="status"></span>
       </div>
       <div id="share-selection-bar" class="selection-bar" hidden>
-        <div><strong id="share-selection-count">0件を選択中</strong><small>ZIPにまとめず、元のファイル形式のまま保存します</small></div>
+        <div><strong id="share-selection-count">0件を選択中</strong><small>ZIPにまとめず、元のファイル形式のまま保存します</small><small id="shared-selection-save-status" role="status" hidden></small></div>
         <div class="selection-actions">
           <button id="share-selection-clear" class="secondary" type="button">選択解除</button>
           <button id="share-selection-all" class="secondary" type="button">すべて選択</button>
@@ -135,6 +135,7 @@
       </label>
       <button id="share-download-retry-wake" class="secondary" type="button" hidden>消灯防止を再試行</button>
     </div>
+    <p id="shared-photo-save-status" role="status" hidden></p>
     <div class="dialog-actions"><button id="download-button" class="primary" type="button">ダウンロード</button></div>
   </dialog>
 
@@ -143,15 +144,16 @@
     <div id="history-list" class="history-list"></div>
   </dialog>
 
-  <script src="/cloud/vendor/argon2.umd.min.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/vendor/mpegts-1.8.0.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/ui.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/crypto-vault.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-range.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-format.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-remux.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-client.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/share.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/assets/pwa-auto-update.js?v=cloud-85d89a07aa78" defer></script>
+  <script src="/cloud/vendor/argon2.umd.min.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/vendor/mpegts-1.8.0.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/ui.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/crypto-vault.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-range.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-format.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-remux.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-client.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/iphone-photo-share.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/share.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=cloud-cf417eeb74bf" defer></script>
 </body>
 </html>

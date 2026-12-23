@@ -142,6 +142,7 @@
         "diary-worker/src/index.js",
         "diary-worker/src/entry-domain.js",
         "diary-worker/src/photo-save.js",
+        "cloud-worker/public/iphone-photo-share.js",
         "assets/password-auth-policy.mjs",
         "diary-worker/src/backup.js",
         "diary-worker/src/photo-backup.js",
@@ -207,6 +208,10 @@
       "deployCwd": "diary-worker",
       "deployCommand": "pnpm run deploy",
       "assetCopies": [
+        {
+          "source": "cloud-worker/public/iphone-photo-share.js",
+          "copy": "diary-worker/public/iphone-photo-share.js"
+        },
         {
           "source": "tools/shared/tlain-login.css",
           "copy": "diary-worker/public/tlain-login.css"

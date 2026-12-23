@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { engines, startUIFixture, preparePage } from "./ui-fixture.mjs";
 
+function installShareFixture() {
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "iPhone" });
+  Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+  globalThis.__photoShares = [];
+  Object.defineProperty(navigator, "share", { configurable: true, value: async ({ files }) => {
+    __photoShares.push({ active: navigator.userActivation.isActive, names: files.map(file => file.name), types: files.map(file => file.type) });
+    if (globalThis.__cancelShare) throw new DOMException("fixture cancelled", "AbortError");
+  } });
+}
+
 const fixture = await startUIFixture();
 try {
   for (const [name, engine, launch] of engines) {
@@ -101,6 +111,64 @@ try {
       assert.deepEqual(await selected(),[]);
       assert.deepEqual(errors,[]);
       console.log("PASS photo cancellation, HTTP retry, picker cancellation and direct-save distinction",name);
+
+      await page.evaluate(installShareFixture);
+      await page.evaluate(async () => {
+        __test.photoFixture();
+        await __test.openPreview(__test.state.files[0]);
+      });
+      const original = page.locator("#download-link");
+      assert.equal(await original.textContent(), "ダウンロード");
+      await original.click();
+      await page.waitForFunction(() => document.querySelector("#preview-photo-save-status").textContent.includes("1枚を準備"));
+      await page.evaluate(() => { globalThis.__cancelShare = true; });
+      await original.click();
+      await page.waitForFunction(() => document.querySelector("#preview-photo-save-status").textContent.includes("閉じました"));
+      assert.equal(downloads.length, beforePickers, "cancelling native sharing never downloads a file");
+      await page.evaluate(() => { globalThis.__cancelShare = false; });
+      await original.click();
+      await page.locator("#preview-photo-save-status").waitFor({ state: "hidden" });
+      assert.deepEqual(await page.evaluate(() => __photoShares[1]), { active: true, names: ["fixture 0"], types: ["image/png"] });
+      await page.keyboard.press("Escape");
+      await page.locator("#preview-dialog").waitFor({ state: "hidden" });
+      await choose([1, 5]);
+      const selectedButton = page.locator("#selection-download");
+      assert.equal(await selectedButton.textContent(), "ダウンロード");
+      await selectedButton.click();
+      await page.waitForFunction(() => document.querySelector("#selection-photo-save-status").textContent.includes("2枚を準備"));
+      assert.equal(await page.locator("#selection-photo-save-status").isVisible(), true);
+      await selectedButton.click();
+      assert.deepEqual(await page.evaluate(() => __photoShares[2]), { active: true, names: ["fixture 0", "fixture 4"], types: ["image/png", "image/png"] });
+
+      const shared = await browser.newPage({ viewport: { width: 390, height: 740 }, hasTouch: true });
+      await shared.goto(fixture.origin + "/cloud/share/" + "A".repeat(43));
+      await shared.waitForFunction(() => globalThis.__share);
+      await shared.route("**/cloud/api/**", route => route.fulfill({ json: {} }));
+      await shared.evaluate(installShareFixture);
+      await shared.evaluate(() => {
+        __share.bindEvents();
+        __share.prepare([1, 2].map(id => ({
+          id, name: `share-${id}.png`, mediaKind: "image", mimeType: "image/png", sizeBytes: 4,
+          createdAt: "2026-09-12 00:00:00"
+        })));
+        globalThis.TCloudMedia = { ...TCloudMedia,
+          decryptToBlob: async () => new Blob([new Uint8Array(4)], { type: "image/png" }) };
+        __share.renderSortedItems();
+      });
+      await shared.evaluate(() => __share.openPreview(__share.state.files[0]));
+      await shared.click("#download-button");
+      await shared.waitForFunction(() => document.querySelector("#shared-photo-save-status").textContent.includes("1枚を準備"));
+      await shared.click("#download-button");
+      assert.deepEqual(await shared.evaluate(() => __photoShares[0]), { active: true, names: ["share-1.png"], types: ["image/png"] });
+      await shared.locator("#preview-dialog .close").click();
+      await shared.locator("#preview-dialog").waitFor({ state: "hidden" });
+      for (const id of [1, 2]) await shared.locator(`.file[data-file-id="${id}"] .file-select-button`).click();
+      assert.equal(await shared.locator("#share-selection-download").textContent(), "まとめて保存");
+      await shared.click("#share-selection-download");
+      await shared.waitForFunction(() => document.querySelector("#shared-selection-save-status").textContent.includes("2枚を準備"));
+      await shared.click("#share-selection-download");
+      assert.deepEqual(await shared.evaluate(() => __photoShares[1]), { active: true, names: ["share-1.png", "share-2.png"], types: ["image/png", "image/png"] });
+      console.log("PASS iPhone original and multi-photo sharing in T-Cloud and existing share URLs", name);
     } finally { await browser.close(); }
   }
 } finally { await fixture.close(); }
