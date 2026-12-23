@@ -152,7 +152,11 @@ test('Cloud media release gate isolates platform-specific WebKit diagnostics', (
   assert.match(nodeJob, /Cloud Linux WebKit TS remux regression[\s\S]*TROOM_SEEK_CASE: ts/);
   assert.doesNotMatch(nodeJob, /Cloud WebKit minimal native control|Cloud WebKit headed native comparison|Cloud current WebKit native comparison/);
   const macJob = workflow.slice(workflow.indexOf('  cloud-webkit-macos:'), workflow.indexOf('\n  android:'));
-  assert.match(macJob, /Cloud macOS WebKit full media regression/);
+  assert.match(workflow, /cloud_macos_runner:[\s\S]*options: \[macos-26, macos-26-intel\]/);
+  assert.match(macJob, /runs-on: \$\{\{ inputs\.cloud_macos_runner \|\| 'macos-26' \}\}/);
+  assert.match(macJob, /Install FFmpeg and FFplay on Intel macOS\r?\n\s+if: runner\.arch == 'X64'/);
+  assert.match(macJob, /Calibrate actual audio output independently of WebKit\r?\n\s+env:/);
+  assert.match(macJob, /Cloud macOS WebKit full media regression\r?\n\s+if: \$\{\{ !cancelled\(\) \}\}\r?\n\s+env:/);
   assert.match(macJob, /Install isolated current macOS WebKit comparison\r?\n\s+if: github\.event_name == 'workflow_dispatch'\r?\n\s+continue-on-error: true/);
   assert.match(macJob, /Cloud current macOS WebKit full media comparison\r?\n\s+if: github\.event_name == 'workflow_dispatch'\r?\n\s+continue-on-error: true/);
 });
