@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { fixture } from './fixture.mjs';
+import { fixture, seedLegacyRecord } from './fixture.mjs';
 import { imageFixture } from './image-fixture.mjs';
 const require = createRequire(new URL('../../diary-worker/package.json', import.meta.url));
 const { chromium } = require('playwright');
@@ -17,7 +17,8 @@ for (let day = 1; day <= 26; day++) {
 }
 noteRows.run(crypto.randomUUID(), 'employment', 'employment/basic', '2025-09-02', '2025-09-02',
   JSON.stringify([{ type:'title', text:'基本手当の復習' }]), '基本手当の復習', '基本手当の復習', crypto.randomUUID());
-client.db.prepare("INSERT INTO study_log_records (id,study_date,duration_minutes,subject,study_scope,points,search_text,created_at,revision,last_operation_id) VALUES(?, '2025-09-30', 30, 'labor_standards', '旧版の記録', '旧本文', '旧版の記録', '2025-09-30', 1, ?)").run(crypto.randomUUID(), crypto.randomUUID());
+seedLegacyRecord(client.db, { date: '2025-09-30' });
+seedLegacyRecord(client.db, { date: '2025-09-30', scope: '削除する旧記録', minutes: 20 });
 const mime = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css' };
 const server = createServer(async (req, res) => {
   try {
@@ -55,7 +56,7 @@ try {
   await main.getByRole('button', { name: 'さらにひらく' }).click();
   assert.equal(await main.locator('.entry').count(), 25);
   await main.getByRole('button', { name: '全て開く' }).click();
-  assert.equal(await main.locator('.entry').count(), 27);
+  assert.equal(await main.locator('.entry').count(), 28);
   await main.getByRole('button', { name: 'ノートの目次', exact: true }).click();
   await page.locator('#index-dialog').getByRole('button', { name: /^賃金 / }).click();
   await main.getByRole('heading', { name: '賃金', exact: true }).waitFor();
@@ -92,7 +93,28 @@ try {
   assert.equal(await activity.locator('#activity-hours').innerText(), '1時間');
   await activity.getByRole('button', { name: '学習時間を保存' }).click();
   await page.getByRole('button', { name: '学習履歴', exact: true }).click();
+  await main.getByText('累計 1時間50分', { exact: true }).waitFor();
+  await main.locator('.list-row').filter({ hasText: '旧版の記録' }).getByRole('button').click();
+  await main.getByRole('button', { name: 'ノートに引き継ぐ', exact: true }).click();
+  const move = page.locator('#move-dialog');
+  await move.locator('#move-folder').selectOption('labor_standards/principles');
+  await move.getByRole('button', { name: '引き継ぐ', exact: true }).click();
+  await main.locator('.entry-copy[contenteditable=true]').getByText('旧本文').waitFor();
+  await main.getByRole('button', { name: '分類を変更', exact: true }).waitFor();
+  await page.getByRole('button', { name: '学習履歴', exact: true }).click();
+  await main.getByText('累計 1時間50分', { exact: true }).waitFor();
+  await main.locator('.list-row').filter({ hasText: '削除する旧記録' }).getByRole('button').click();
+  await main.getByRole('button', { name: '削除', exact: true }).click();
+  const deletion = page.locator('#delete-note-dialog');
+  await deletion.getByText('2025-09-30の学習時間（20分）も学習履歴と累計から外れます。', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await deletion.waitFor({ state: 'hidden' });
+  await main.getByRole('button', { name: '削除', exact: true }).click();
+  await deletion.getByRole('button', { name: '削除する', exact: true }).click();
+  await deletion.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '学習履歴', exact: true }).click();
   await main.getByText('累計 1時間30分', { exact: true }).waitFor();
+  assert.equal(await main.getByText(/削除する旧記録/).count(), 0);
 
   await page.reload();
   await main.getByRole('heading', { name: '労働基準法', exact: true }).waitFor();
@@ -115,7 +137,7 @@ try {
   await main.getByText('このフォルダには、まだ書き込みがありません。', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
-  console.log('Study notebook mobile browser: passkey, oldest-first, filtering, autosave, image, wheels and deletion verified.');
+  console.log('Study notebook mobile browser: passkey, oldest-first, filtering, autosave, images, wheels, legacy import and confirmed deletion verified.');
 } finally {
   await browser.close();
   await new Promise(done => server.close(done));

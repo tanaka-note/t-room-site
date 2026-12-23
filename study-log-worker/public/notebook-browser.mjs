@@ -17,7 +17,7 @@ const total = records => records.reduce((sum, record) => sum + record.minutes, 0
 export function createNotebook(navigation, api) {
   const photoViewer = createStudyPhotoViewer(navigation, api, pathForImage);
   let entries = new Map(), sessions = [], route = { ...defaults }, active = false, run = 0;
-  let search, searchGeneration = 0, busy = 0, message = '', failure = false, moving, deleting;
+  let search, searchGeneration = 0, busy = 0, message = '', failure = false, moving, deleting, timeGeneration = 0;
   let initial = false, searchTimer, searchPending = false;
   const locations = new Map(), pictures = new Map(), requests = new Map();
   const mobile = matchMedia('(max-width: 700px)');
@@ -168,9 +168,8 @@ export function createNotebook(navigation, api) {
     const writing = element('div', null, 'entry-layout');
     const labels = element('div', null, 'entry-labels');
     labels.append(button(folderLabel(entry.subject, entry.folder), () => openFolder(entry.folder), 'entry-topic'));
-    if (!entry.readonly) {
-      labels.append(button('分類を変更', () => move(entry), 'link-button change-folder'), button('削除', () => confirmDelete(entry), 'link-button change-folder'));
-    }
+    labels.append(button(entry.readonly ? 'ノートに引き継ぐ' : '分類を変更', () => move(entry), 'link-button change-folder'),
+      button('削除', () => confirmDelete(entry), 'link-button change-folder'));
     const body = element('div');
     if (entry.blocks) body.append(editor.render(entry));
     else {
@@ -221,8 +220,11 @@ export function createNotebook(navigation, api) {
   }
 
   function move(entry) {
-    moving = entry;
-    $('move-entry').textContent = entry.title || '無題の書き込み';
+    moving = { entry };
+    $('move-title').textContent = entry.readonly ? '通常のノートに引き継ぐ' : 'フォルダを変更';
+    $('move-entry').textContent = entry.title || (entry.readonly ? '旧版の学習記録' : '無題の書き込み');
+    $('move-confirm').textContent = entry.readonly ? '引き継ぐ' : '移動する';
+    $('move-status').textContent = '';
     $('move-folder').replaceChildren(...FOLDERS.filter(folder => folder.subject === entry.subject).map(folder =>
       new Option(folderLabel(entry.subject, folder.id), folder.id, false, folder.id === entry.folder)));
     navigation.open('move-dialog');
@@ -230,51 +232,101 @@ export function createNotebook(navigation, api) {
 
   $('move-form').onsubmit = async event => {
     event.preventDefault();
-    const entry = moving;
-    const destination = $('move-folder').value;
-    if (!entry || !folderFor(destination, entry.subject)) return;
+    const entry = moving?.entry, confirm = $('move-confirm'), folder = $('move-folder');
+    const destination = folder.value;
+    if (!entry || confirm.disabled || !folderFor(destination, entry.subject)) return;
+    confirm.disabled = folder.disabled = true;
+    busy++;
+    $('move-status').textContent = '';
     try {
+      if (entry.readonly) {
+        if (moving.destination !== destination) {
+          moving.destination = destination;
+          moving.operation = crypto.randomUUID();
+        }
+        const { entry: imported } = await api('/notebooks/import', {
+          id: entry.id, revision: entry.revision, operation: moving.operation, folder: destination
+        });
+        if (entries.get(entry.id) !== entry) return;
+        entries.set(imported.id, imported);
+        confirm.disabled = false;
+        await navigation.close('move-dialog', { after: () => {
+          navigationState({ note: imported.id, folder: imported.folder }, route.note === imported.id);
+          $('entry-' + imported.id)?.focus({ preventScroll: true });
+          report('ノートに引き継ぎました。');
+        } });
+        return;
+      }
       if (!entry.blocks) {
         const { entry: current } = await api('/notebooks/' + entry.id);
         if (!entries.has(entry.id)) return;
         if (!entry.blocks) Object.assign(entry, current);
       }
+      confirm.disabled = false;
       await navigation.close('move-dialog', { after: () => {
         entry.folder = destination;
         store.schedule(entry);
         if (route.note === entry.id) navigationState({ folder: destination }, true);
         else render();
       } });
-    } catch (error) { report(redact(error), true); }
+    } catch (error) {
+      $('move-status').textContent = redact(error);
+    } finally {
+      confirm.disabled = folder.disabled = false;
+      busy--;
+      document.dispatchEvent(new Event('troom:auto-update-ready'));
+    }
   };
 
   function confirmDelete(entry) {
-    deleting = entry;
+    deleting = { entry, legacy: entry.readonly === true, removeStudyTime: entry.minutes > 0, operation: crypto.randomUUID() };
+    const target = entry.title || (deleting.legacy ? '旧版の学習記録' : '無題の書き込み');
+    $('delete-note-title').textContent = '「' + target + '」を削除しますか？';
+    const impact = $('delete-note-impact');
+    impact.hidden = !deleting.removeStudyTime;
+    impact.textContent = deleting.removeStudyTime
+      ? entry.date + 'の学習時間（' + durationLabel(entry.minutes) + '）も学習履歴と累計から外れます。' : '';
     $('delete-note-status').textContent = '';
     navigation.open('delete-note-dialog');
   }
   $('delete-note-confirm').onclick = async () => {
-    const entry = deleting, confirm = $('delete-note-confirm');
+    const { entry, legacy, removeStudyTime, operation } = deleting ?? {};
+    const confirm = $('delete-note-confirm');
     if (!entry || confirm.disabled) return;
     confirm.disabled = true;
+    busy++;
+    $('delete-note-status').textContent = '';
     try {
-      await store.flush(entry);
-      await api('/notebooks/delete', { id: entry.id, revision: entry.revision, operation: crypto.randomUUID() });
+      if (!legacy) await store.flush(entry);
+      await api(legacy ? '/notebooks/legacy/delete' : '/notebooks/delete', {
+        id: entry.id, revision: entry.revision, operation, removeStudyTime
+      });
+      if (entries.get(entry.id) !== entry) return;
       entries.delete(entry.id);
+      if (removeStudyTime) {
+        timeGeneration++;
+        sessions = sessions.filter(record => record.id !== entry.id);
+      }
       confirm.disabled = false;
       await navigation.close('delete-note-dialog', { after: () => {
         if (route.note) navigationState({ note: null }, true);
         else render();
+        $('book-index')?.focus({ preventScroll: true });
       } });
     } catch (error) {
       $('delete-note-status').textContent = redact(error);
-    } finally { confirm.disabled = false; }
+    } finally {
+      confirm.disabled = false;
+      busy--;
+      document.dispatchEvent(new Event('troom:auto-update-ready'));
+    }
   };
 
   function viewList() {
     const data = route.view === 'history'
       ? { title: '学習履歴', info: '累計 ' + durationLabel(total(sessions)), rows: sessions.map(record => [
-        SUBJECTS[record.subject], record.date + ' · ' + record.scope, () => book(record.subject), durationLabel(record.minutes)
+        SUBJECTS[record.subject], record.date + ' · ' + record.scope,
+        () => book(record.subject, entries.has(record.id) ? record.id : null), durationLabel(record.minutes)
       ]) }
       : route.view === 'reviews'
         ? { title: '復習', info: '未完了の復習チェック', rows: (search || []).map(item => [
@@ -321,7 +373,9 @@ export function createNotebook(navigation, api) {
   }
 
   async function loadTime() {
+    const generation = ++timeGeneration;
     const { records } = await api('/notebook-time', undefined, { foreground: false });
+    if (!active || generation !== timeGeneration) return;
     sessions = records;
     render();
   }
@@ -361,8 +415,11 @@ export function createNotebook(navigation, api) {
     options: [{ id: '', name: 'すべての科目' }, ...Object.entries(SUBJECTS).map(([id, name]) => ({ id, name }))],
     current: () => route.scope, select: find
   });
-  for (const id of ['library-dialog', 'index-dialog', 'move-dialog']) navigation.register(id);
-  navigation.register('delete-note-dialog', { blocked: () => $('delete-note-confirm').disabled });
+  for (const id of ['library-dialog', 'index-dialog']) navigation.register(id);
+  const canMoveClose = () => !$('move-confirm').disabled;
+  const canDeleteClose = () => !$('delete-note-confirm').disabled;
+  navigation.register('move-dialog', { guard: canMoveClose, blocked: () => !canMoveClose(), onClose: () => { moving = undefined; } });
+  navigation.register('delete-note-dialog', { guard: canDeleteClose, blocked: () => !canDeleteClose(), onClose: () => { deleting = undefined; } });
   for (const item of document.querySelectorAll('[data-close]')) item.onclick = () => navigation.close(item.dataset.close);
   $('mobile-library').onclick = () => navigation.open('library-dialog');
   const placeLibrary = () => (mobile.matches ? $('drawer-slot') : $('library-slot')).append($('library'));
@@ -407,6 +464,7 @@ export function createNotebook(navigation, api) {
     active = false;
     run++;
     searchGeneration++;
+    timeGeneration++;
     clearTimeout(searchTimer);
     bodies.disconnect();
     store.reset();

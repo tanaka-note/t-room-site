@@ -6,6 +6,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const revisionConflict = () => new HttpError(409, 'この記録は別の画面で更新されました。記録を開き直してください。', 'revision_conflict');
 const columns = 'id, study_date AS date, duration_minutes AS minutes, subject, study_scope AS scope, points, created_at AS createdAt, revision';
 
+export const activeStudyRecord = alias => `NOT EXISTS (SELECT 1 FROM study_log_deleted_records d WHERE d.id=${alias}.id)`;
+
 function text(value, max) {
   if (typeof value !== 'string' || value.length > max) throw new HttpError(400, '入力内容を確認してください。');
   return value.trim();
@@ -62,7 +64,7 @@ async function deleteRecord(db, { id, revision }) {
 }
 
 function filters(query) {
-  const clauses = [], args = [];
+  const clauses = [activeStudyRecord('r')], args = [];
   const subject = query.get('subject'), date = query.get('date');
   if (subject) {
     if (!Object.hasOwn(SUBJECTS, subject)) throw new HttpError(400, '科目を選び直してください。');
@@ -88,7 +90,7 @@ function filters(query) {
     clauses.push('(r.study_date, r.created_at, r.id) < (?, ?, ?)');
     args.push(day, created, id);
   }
-  return { where: clauses.length ? 'WHERE ' + clauses.join(' AND ') : '', args, cursor };
+  return { where: 'WHERE ' + clauses.join(' AND '), args, cursor };
 }
 
 async function listRecords(db, query) {
@@ -96,13 +98,13 @@ async function listRecords(db, query) {
   const today = japanToday();
   const { week, month } = currentPeriods(today);
   const page = db.prepare(`SELECT ${columns},
-    (SELECT SUM(d.duration_minutes) FROM study_log_records d WHERE d.study_date=r.study_date) AS dayTotal,
+    (SELECT SUM(day.duration_minutes) FROM study_log_records day WHERE day.study_date=r.study_date AND ${activeStudyRecord('day')}) AS dayTotal,
     (SELECT COUNT(*) FROM study_log_images p WHERE p.record_id=r.id AND p.removed_at IS NULL) AS imageCount
     FROM study_log_records r ${where} ORDER BY r.study_date DESC, r.created_at DESC, r.id DESC LIMIT ${PAGE + 1}`).bind(...args);
   const summary = db.prepare(`SELECT COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS week,
     COALESCE(SUM(CASE WHEN study_date BETWEEN ? AND ? THEN duration_minutes END), 0) AS month,
     COALESCE(SUM(duration_minutes), 0) AS total
-    FROM study_log_records`).bind(week, today, month, today);
+    FROM study_log_records r WHERE ${activeStudyRecord('r')}`).bind(week, today, month, today);
   const [list, totals] = cursor ? [await page.all()] : await db.batch([page, summary]);
   const records = list.results.slice(0, PAGE), last = records.at(-1);
   return json({ records, summary: totals?.results[0] ?? null,
@@ -115,8 +117,8 @@ export async function recordsApi(request, env, path) {
   if (request.method === 'GET') {
     const url = new URL(request.url);
     if (url.pathname.endsWith('/notebook-time') && !url.searchParams.size) {
-      const { results } = await env.DB.prepare(`SELECT ${columns} FROM study_log_records
-        ORDER BY study_date DESC,created_at DESC,id DESC`).all();
+      const { results } = await env.DB.prepare(`SELECT ${columns} FROM study_log_records r
+        WHERE ${activeStudyRecord('r')} ORDER BY study_date DESC,created_at DESC,id DESC`).all();
       return json({ records: results });
     }
     return listRecords(env.DB, url.searchParams);

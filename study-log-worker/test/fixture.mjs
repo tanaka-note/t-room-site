@@ -27,6 +27,16 @@ export function database(directory, stopBefore = 'z') {
   return db;
 }
 
+export function seedLegacyRecord(db, { date, subject = 'labor_standards', minutes = 30, scope = '旧版の記録', points = '旧本文' }) {
+  const id = crypto.randomUUID(), operation = crypto.randomUUID();
+  const createdAt = date + 'T03:00:00.000Z', revision = 1;
+  db.prepare(`INSERT INTO study_log_records
+    (id,study_date,duration_minutes,subject,study_scope,points,search_text,created_at,revision,last_operation_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, date, minutes, subject, scope, points, scope + ' ' + points, createdAt, revision, operation);
+  return { id, date, subject, minutes, scope, points, createdAt, revision };
+}
+
 const adapter = db => ({
   prepare(sql) {
     let args;

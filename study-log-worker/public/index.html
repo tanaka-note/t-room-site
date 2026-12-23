@@ -61,22 +61,22 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="theme-color" content="#f4f7f6">
   <title>学習記録</title>
-  <meta name="troom-app-build" content="study-log-52bc5aba7b56">
+  <meta name="troom-app-build" content="study-log-ddbc4053ca05">
   <meta name="troom-auto-update" content="enabled">
-  <meta name="troom-service-worker" content="./sw.js?v=study-log-52bc5aba7b56">
-  <link rel="stylesheet" href="./study-images.css?v=study-log-52bc5aba7b56">
-  <link rel="stylesheet" href="./notebook.css?v=study-log-52bc5aba7b56">
-  <link rel="stylesheet" href="./tlain-login.css?v=study-log-52bc5aba7b56">
-  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-52bc5aba7b56">
-  <link rel="stylesheet" href="./date-wheel.css?v=study-log-52bc5aba7b56">
-  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-52bc5aba7b56">
-  <script src="./passkey-client.js?v=study-log-52bc5aba7b56" defer></script>
-  <script src="./tlain-login.js?v=study-log-52bc5aba7b56" defer></script>
-  <script src="./dialog-navigation.js?v=study-log-52bc5aba7b56" defer></script>
-  <script src="./troom-date-picker.js?v=study-log-52bc5aba7b56" defer></script>
-  <script src="./date-wheel.js?v=study-log-52bc5aba7b56" defer></script>
-  <script type="module" src="./study-log.js?v=study-log-52bc5aba7b56"></script>
-  <script src="/assets/pwa-auto-update.js?v=study-log-52bc5aba7b56" defer></script>
+  <meta name="troom-service-worker" content="./sw.js?v=study-log-ddbc4053ca05">
+  <link rel="stylesheet" href="./study-images.css?v=study-log-ddbc4053ca05">
+  <link rel="stylesheet" href="./notebook.css?v=study-log-ddbc4053ca05">
+  <link rel="stylesheet" href="./tlain-login.css?v=study-log-ddbc4053ca05">
+  <link rel="stylesheet" href="./troom-date-picker.css?v=study-log-ddbc4053ca05">
+  <link rel="stylesheet" href="./date-wheel.css?v=study-log-ddbc4053ca05">
+  <link rel="stylesheet" href="./selection-wheel.css?v=study-log-ddbc4053ca05">
+  <script src="./passkey-client.js?v=study-log-ddbc4053ca05" defer></script>
+  <script src="./tlain-login.js?v=study-log-ddbc4053ca05" defer></script>
+  <script src="./dialog-navigation.js?v=study-log-ddbc4053ca05" defer></script>
+  <script src="./troom-date-picker.js?v=study-log-ddbc4053ca05" defer></script>
+  <script src="./date-wheel.js?v=study-log-ddbc4053ca05" defer></script>
+  <script type="module" src="./study-log.js?v=study-log-ddbc4053ca05"></script>
+  <script src="/assets/pwa-auto-update.js?v=study-log-ddbc4053ca05" defer></script>
 </head>
 <body>
   <section id="login-view" class="tlain-login-view" aria-labelledby="login-title">
@@ -189,13 +189,15 @@
     <form id="move-form">
       <header class="modal-head"><div><h2 id="move-title">フォルダを変更</h2><p id="move-entry"></p></div><button type="button" data-close="move-dialog" class="icon-button" aria-label="フォルダ変更を閉じる">×</button></header>
       <label class="folder-form-field">移動先<select id="move-folder"></select></label>
-      <footer class="actions"><button type="submit" class="primary">移動する</button></footer>
+      <p id="move-status" role="alert"></p>
+      <footer class="actions"><button id="move-confirm" type="submit" class="primary">移動する</button></footer>
     </form>
   </dialog>
 
   <dialog id="delete-note-dialog" class="modal" aria-labelledby="delete-note-title">
     <div class="dialog-content">
       <h2 id="delete-note-title">このノートを削除しますか？</h2>
+      <p id="delete-note-impact" hidden></p>
       <p id="delete-note-status" role="alert"></p>
       <footer class="actions">
         <button class="ghost" type="button" data-close="delete-note-dialog">キャンセル</button>
