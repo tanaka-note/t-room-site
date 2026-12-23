@@ -2,12 +2,22 @@ import { SUBJECTS, japanToday, searchText, validDate } from '../public/domain.mj
 import { folderFor, LEGACY_FOLDER } from '../public/notebook-folders.mjs';
 import { PHOTO_UUID } from './image-storage.js';
 import { HttpError, json, readJson } from './http.js';
+import { activeStudyRecord } from './records.js';
 
 const columns = 'id, subject, folder, study_date AS date, created_at AS createdAt, title, revision';
+const linkedMinutes = '(SELECT duration_minutes FROM study_log_records r WHERE r.id=e.id AND r.notebook_session=0)';
+const legacySource = 'r.notebook_session=0 AND NOT EXISTS (SELECT 1 FROM study_notebook_entries e WHERE e.id=r.id)';
 const invalid = () => new HttpError(400, 'ノートの入力内容を確認してください。');
 const conflict = () => new HttpError(409, '別の画面でノートが更新されました。編集内容を控えてから開き直してください。', 'revision_conflict');
 const missing = () => new HttpError(404, 'ノートが見つかりません。');
 const isId = value => typeof value === 'string' && PHOTO_UUID.test(value);
+
+function noteContent(subject, folder, blocks, imageName) {
+  const title = blocks.find(block => block.text?.trim())?.text.trim().split('\n')[0].slice(0, 120) ?? '';
+  const keywords = searchText([SUBJECTS[subject], folderFor(folder, subject).name,
+    ...blocks.map(block => block.text ?? imageName(block.asset))].join('\n'));
+  return { title, keywords };
+}
 
 function parseNote(body) {
   const { id, operation, revision, subject, folder, date } = body;
@@ -33,9 +43,7 @@ async function save(db, fields) {
     if (blocks.some(block => block.type === 'image' && !assets.has(block.asset))) throw invalid();
   }
   const document = JSON.stringify(blocks);
-  const title = blocks.find(block => block.text?.trim())?.text.trim().split('\n')[0].slice(0, 120) ?? '';
-  const keywords = searchText([SUBJECTS[subject], folderFor(folder, subject).name,
-    ...blocks.map(block => block.text ?? assets.get(block.asset))].join('\n'));
+  const { title, keywords } = noteContent(subject, folder, blocks, asset => assets.get(asset));
   const write = revision === 0
     ? db.prepare(`INSERT INTO study_notebook_entries
         (id,subject,folder,study_date,created_at,blocks_json,search_text,title,revision,last_operation_id)
@@ -55,7 +63,8 @@ async function save(db, fields) {
 
 async function read(db, id) {
   if (!isId(id)) throw missing();
-  const entry = await db.prepare(`SELECT ${columns},blocks_json AS document FROM study_notebook_entries WHERE id=? AND deleted_at IS NULL`).bind(id).first();
+  const entry = await db.prepare(`SELECT ${columns},${linkedMinutes} AS minutes,blocks_json AS document
+    FROM study_notebook_entries e WHERE id=? AND deleted_at IS NULL`).bind(id).first();
   if (entry) {
     const { document, ...metadata } = entry;
     const blocks = JSON.parse(document);
@@ -69,21 +78,62 @@ async function read(db, id) {
     }
     return json({ entry: { ...metadata, blocks } });
   }
-  const archived = await db.prepare(`SELECT id,subject,study_date AS date,created_at AS createdAt,study_scope AS scope,points
-    FROM study_log_records WHERE id=? AND notebook_session=0`).bind(id).first();
-  if (!archived) throw missing();
-  const { scope, points, ...metadata } = archived;
-  const { results } = await db.prepare(`SELECT id AS asset,file_name AS name,byte_size AS bytes FROM study_log_images
-    WHERE record_id=? AND removed_at IS NULL ORDER BY created_at,id`).bind(id).all();
-  const blocks = [{ type: 'title', text: scope || '旧版の学習記録' }, { type: 'text', text: points },
-    ...results.map(image => ({ type: 'image', ...image }))];
-  return json({ entry: { ...metadata, folder: LEGACY_FOLDER, readonly: true, blocks } });
+  const archived = await legacyRecord(db, id, legacySource);
+  if (!archived || archived.deleted) throw missing();
+  const { scope, points, deleted, ...metadata } = archived;
+  const { blocks, images } = await legacyContent(db, id, scope || '旧版の学習記録', points);
+  const withImages = blocks.map(block => block.type === 'image' ? { type: 'image', ...images.get(block.asset) } : block);
+  return json({ entry: { ...metadata, folder: LEGACY_FOLDER, readonly: true, blocks: withImages } });
 }
 
-const entrySources = `SELECT ${columns},search_text AS search,0 AS readonly
-  FROM study_notebook_entries WHERE deleted_at IS NULL
-  UNION ALL SELECT id,subject,'legacy',study_date,created_at,study_scope,revision,search_text,1
-  FROM study_log_records WHERE notebook_session=0`;
+function legacyRecord(db, id, source = 'r.notebook_session=0') {
+  return db.prepare(`SELECT id,subject,study_date AS date,created_at AS createdAt,study_scope AS scope,points,
+    duration_minutes AS minutes,revision,NOT (${activeStudyRecord('r')}) AS deleted
+    FROM study_log_records r WHERE id=? AND ${source}`).bind(id).first();
+}
+
+async function legacyContent(db, id, scope, points) {
+  const { results } = await db.prepare(`SELECT id AS asset,file_name AS name,byte_size AS bytes FROM study_log_images
+    WHERE record_id=? AND removed_at IS NULL ORDER BY created_at,id`).bind(id).all();
+  return {
+    blocks: [{ type: 'title', text: scope }, { type: 'text', text: points },
+      ...results.map(({ asset }) => ({ type: 'image', asset }))],
+    images: new Map(results.map(image => [image.asset, image]))
+  };
+}
+
+async function importLegacy(db, { id, revision, operation, folder }) {
+  if (!isId(id) || !Number.isSafeInteger(revision) || revision < 1 || !isId(operation)) throw invalid();
+  const archived = await legacyRecord(db, id);
+  if (!archived || archived.deleted || archived.revision !== revision) throw conflict();
+  if (!folderFor(folder, archived.subject)) throw invalid();
+  const { blocks, images } = await legacyContent(db, id, archived.scope, archived.points);
+  const { title, keywords } = noteContent(archived.subject, folder, blocks, asset => images.get(asset).name);
+  const [, , { results }] = await db.batch([
+    db.prepare(`INSERT INTO study_notebook_entries
+      (id,subject,folder,study_date,created_at,blocks_json,search_text,title,revision,last_operation_id)
+      SELECT r.id,r.subject,?,r.study_date,r.created_at,?,?,?,r.revision+1,? FROM study_log_records r
+      WHERE r.id=? AND r.revision=? AND ${legacySource} AND ${activeStudyRecord('r')}`)
+      .bind(folder, JSON.stringify(blocks), keywords, title, operation, id, revision),
+    // Both image tables resolve to the same object key using the original record and image IDs.
+    db.prepare(`INSERT INTO study_notebook_images (record_id,id,file_name,content_type,byte_size,sha256,created_at)
+      SELECT p.record_id,p.id,p.file_name,p.content_type,p.byte_size,p.sha256,p.created_at FROM study_log_images p
+      JOIN study_notebook_entries e ON e.id=p.record_id
+      WHERE e.id=? AND e.revision=? AND e.last_operation_id=? AND e.folder=? AND e.deleted_at IS NULL AND p.removed_at IS NULL
+      ON CONFLICT(record_id,id) DO NOTHING`).bind(id, revision + 1, operation, folder),
+    db.prepare(`SELECT ${columns},${linkedMinutes} AS minutes FROM study_notebook_entries e
+      WHERE id=? AND revision=? AND last_operation_id=? AND folder=? AND deleted_at IS NULL`).bind(id, revision + 1, operation, folder)
+  ]);
+  if (!results.length) throw conflict();
+  return json({ entry: { ...results[0], readonly: false,
+    blocks: blocks.map(block => block.type === 'image' ? { type: 'image', ...images.get(block.asset) } : block)
+  } });
+}
+
+const entrySources = `SELECT ${columns},${linkedMinutes} AS minutes,search_text AS search,0 AS readonly
+  FROM study_notebook_entries e WHERE deleted_at IS NULL
+  UNION ALL SELECT id,subject,'legacy',study_date,created_at,study_scope,revision,duration_minutes,search_text,1
+  FROM study_log_records r WHERE ${legacySource} AND ${activeStudyRecord('r')}`;
 
 async function list(db, query) {
   const subject = query.get('subject') || '';
@@ -93,16 +143,35 @@ async function list(db, query) {
   if (terms.length > 20) throw invalid();
   const where = [...(subject ? ['subject=?'] : []), ...terms.map(() => 'instr(search,?)>0')];
   const filters = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const { results } = await db.prepare(`SELECT id,subject,folder,date,createdAt,title,revision,readonly
+  const { results } = await db.prepare(`SELECT id,subject,folder,date,createdAt,title,revision,minutes,readonly
     FROM (${entrySources}) ${filters} ORDER BY date,createdAt,id`).bind(...(subject ? [subject] : []), ...terms).all();
   return json({ entries: results.map(entry => ({ ...entry, readonly: Boolean(entry.readonly) })) });
 }
 
-async function remove(db, { id, revision, operation }) {
-  if (!isId(id) || !Number.isSafeInteger(revision) || revision < 1 || !isId(operation)) throw invalid();
+async function removeLegacy(db, { id, revision, removeStudyTime }) {
+  if (!isId(id) || !Number.isSafeInteger(revision) || revision < 1 || removeStudyTime !== true) throw invalid();
   const [, check] = await db.batch([
-    db.prepare(`UPDATE study_notebook_entries SET deleted_at=?,revision=revision+1,last_operation_id=?
-      WHERE id=? AND revision=? AND deleted_at IS NULL`).bind(new Date().toISOString(), operation, id, revision),
+    db.prepare(`INSERT INTO study_log_deleted_records (id)
+      SELECT r.id FROM study_log_records r WHERE r.id=? AND r.revision=? AND ${legacySource}
+      ON CONFLICT(id) DO NOTHING`).bind(id, revision),
+    db.prepare(`SELECT r.id FROM study_log_records r WHERE r.id=? AND r.revision=? AND ${legacySource}
+      AND NOT (${activeStudyRecord('r')})`).bind(id, revision)
+  ]);
+  if (!check.results.length) throw conflict();
+  return json({ ok: true });
+}
+
+async function remove(db, { id, revision, operation, removeStudyTime }) {
+  if (!isId(id) || !Number.isSafeInteger(revision) || revision < 1 || !isId(operation)) throw invalid();
+  const consents = removeStudyTime === true ? 1 : 0;
+  const [, , check] = await db.batch([
+    db.prepare(`UPDATE study_notebook_entries AS e SET deleted_at=?,revision=revision+1,last_operation_id=?
+      WHERE id=? AND revision=? AND deleted_at IS NULL AND (?=1 OR ${linkedMinutes} IS NULL)`)
+      .bind(new Date().toISOString(), operation, id, revision, consents),
+    db.prepare(`INSERT INTO study_log_deleted_records (id)
+      SELECT r.id FROM study_log_records r JOIN study_notebook_entries e ON e.id=r.id
+      WHERE r.notebook_session=0 AND e.id=? AND e.revision=? AND e.last_operation_id=? AND e.deleted_at IS NOT NULL AND ?=1
+      ON CONFLICT(id) DO NOTHING`).bind(id, revision + 1, operation, consents),
     db.prepare(`SELECT revision, last_operation_id AS operation, deleted_at AS deleted
       FROM study_notebook_entries WHERE id=?`).bind(id)
   ]);
@@ -120,6 +189,8 @@ export async function notebookApi(request, db, path) {
       AND COALESCE(json_extract(b.value,'$.done'),0)=0 ORDER BY e.study_date,e.created_at,e.id`).all();
     return json({ reviews: results });
   }
+  if (path === '/api/notebooks/import' && request.method === 'POST') return importLegacy(db, await readJson(request));
+  if (path === '/api/notebooks/legacy/delete' && request.method === 'POST') return removeLegacy(db, await readJson(request));
   if (path === '/api/notebooks/delete' && request.method === 'POST') return remove(db, await readJson(request));
   const match = path.match(/^\/api\/notebooks\/([^/]+)$/);
   if (match && request.method === 'GET') return read(db, match[1]);

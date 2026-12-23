@@ -1,8 +1,10 @@
 import { HttpError, json } from './http.js';
 import { PHOTO_UUID, PHOTO_HASH, photoKey, imageTypes, imageSignature, matchesImage, copyImage } from './image-storage.js';
+import { activeStudyRecord } from './records.js';
 
 const PAGE = 20;
-const archive = { images: 'study_log_images', parent: 'study_log_records', active: '1' };
+const archive = { images: 'study_log_images', parent: 'study_log_records',
+  active: `${activeStudyRecord('parent')} AND NOT EXISTS (SELECT 1 FROM study_notebook_entries e WHERE e.id=parent.id)` };
 const notebook = { images: 'study_notebook_images', parent: 'study_notebook_entries', active: 'deleted_at IS NULL' };
 const columns = 'id, file_name AS fileName, content_type AS mime, byte_size AS bytes, sha256, created_at AS createdAt';
 const getPhoto = (db, scope, record, id) => db.prepare(`SELECT ${columns} FROM ${scope.images}
@@ -11,7 +13,7 @@ const notFound = () => new HttpError(404, '画像または学習記録が見つ�
 const invalid = () => new HttpError(400, '画像ファイルを選び直してください。');
 
 async function listImages(db, scope, record, url) {
-  if (!await db.prepare(`SELECT id FROM ${scope.parent} WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
+  if (!await db.prepare(`SELECT id FROM ${scope.parent} parent WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
   const after = url.searchParams.get('after') || '';
   const [created, id, extra] = after.split('|');
   if (after && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(created) || !PHOTO_UUID.test(id ?? '') || extra !== undefined)) throw invalid();
@@ -37,7 +39,7 @@ function photoFacts(request) {
 
 async function uploadImage(request, env, scope, record, id) {
   const facts = photoFacts(request);
-  if (!await env.DB.prepare(`SELECT id FROM ${scope.parent} WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
+  if (!await env.DB.prepare(`SELECT id FROM ${scope.parent} parent WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
   const key = photoKey(record, id);
   let primary = await env.STUDY_IMAGES.head(key);
   if (!primary) {
@@ -62,7 +64,7 @@ async function uploadImage(request, env, scope, record, id) {
   // Images are visible and included in D1 snapshots only after the verified copy exists.
   const [, selected] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO ${scope.images} (record_id,id,file_name,content_type,byte_size,sha256,created_at)
-      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM ${scope.parent} WHERE id=? AND ${scope.active})
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM ${scope.parent} parent WHERE id=? AND ${scope.active})
       ON CONFLICT(record_id,id) DO NOTHING`).bind(record, id, facts.fileName, facts.mime, facts.bytes, facts.sha256, new Date().toISOString(), record),
     env.DB.prepare(`SELECT ${columns} FROM ${scope.images} WHERE record_id=? AND id=? AND removed_at IS NULL`).bind(record, id)
   ]);
@@ -75,7 +77,7 @@ async function uploadImage(request, env, scope, record, id) {
 }
 
 async function readImage(env, scope, record, id) {
-  if (!await env.DB.prepare(`SELECT id FROM ${scope.parent} WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
+  if (!await env.DB.prepare(`SELECT id FROM ${scope.parent} parent WHERE id=? AND ${scope.active}`).bind(record).first()) throw notFound();
   const image = await getPhoto(env.DB, scope, record, id);
   if (!image) throw notFound();
   const stored = await env.STUDY_IMAGES.get(photoKey(record, id));
