@@ -2,7 +2,7 @@ const API = "/cloud/api";
 const WEB_SINGLE_UPLOAD_MAX_BYTES = 32 * 1024 * 1024;
 const WEB_SINGLE_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const WEB_MOVE_BATCH_SIZE = 20;
-const APP_BUILD_ID = "cloud-85d89a07aa78";
+const APP_BUILD_ID = "cloud-cf417eeb74bf";
 const DOUBLE_TAP_SEEK_SECONDS = 10;
 const DOUBLE_TAP_SEEK_CONTROLS_HOLD_MS = 900;
 const FLOATING_TOOLBAR_DIRECTION_THRESHOLD = 12;
@@ -13,6 +13,7 @@ const RESTORE_ITEM_PAGE_SIZE = 500;
 const SEARCH_ITEM_PAGE_SIZE = 250;
 const FAVORITE_ITEM_PAGE_SIZE = 250;
 let listingPageTimer = null;
+let previewPhotoShare, selectedPhotoShare;
 let searchInputController = null;
 const searchMetadataCache = new Map();
 let searchMetadataCacheScope = "";
@@ -230,7 +231,7 @@ function bindEvents() {
     const transferActive = state.uploading || state.activeFolderUploadOperationId || state.downloadActive
       || state.offlineActive || state.pendingSafetyUpload || state.filePickerActive;
     const interactiveViewOpen = Boolean(document.querySelector("dialog[open]")) || state.previewPlayer || state.previewPictureInPictureActive;
-    if (transferActive || interactiveViewOpen) event.preventDefault();
+    if (transferActive || interactiveViewOpen || selectedPhotoShare?.active) event.preventDefault();
   });
   window.addEventListener("beforeinstallprompt", handleInstallPrompt);
   window.addEventListener("appinstalled", handleAppInstalled);
@@ -316,7 +317,25 @@ function bindEvents() {
   $("#restore-file-button").addEventListener("click", restoreSelectedFile);
   $("#permanent-delete-button").addEventListener("click", permanentlyDeleteSelectedFile);
   $("#empty-trash-button").addEventListener("click", emptyTrash);
+  previewPhotoShare = globalThis.TlainIPhonePhotoShare?.create({
+    read: readPhotoForSharing,
+    report: message => reportPhotoShare("#preview-photo-save-status", message),
+    onShared: reportSharedPhotoDownloads
+  });
+  selectedPhotoShare = globalThis.TlainIPhonePhotoShare?.create({
+    read: readPhotoForSharing,
+    report: message => {
+      reportPhotoShare("#selection-photo-save-status", message);
+      reportPhotoShare("#preview-selection-save-status", message);
+    },
+    onShared: reportSharedPhotoDownloads
+  });
   $("#download-link").addEventListener("click", (event) => {
+    const file = state.selected;
+    if (file?.mediaKind === "image" && previewPhotoShare?.handle([file], { label: "ダウンロード" })) {
+      event.preventDefault();
+      return;
+    }
     if (Number(state.selected?.cryptoVersion) !== 1) return;
     event.preventDefault();
     void downloadPreviewFile(state.selected);
@@ -331,7 +350,7 @@ function bindEvents() {
     }
   });
   $("#preview-select").addEventListener("click", togglePreviewSelection);
-  $("#preview-download-selected").addEventListener("click", startSelectedDownloads);
+  $("#preview-download-selected").addEventListener("click", () => startSelectedDownloads("選択分をダウンロード"));
   $("#photo-zoom-toggle").addEventListener("click", () => state.photoViewer?.toggle());
   state.photoFullscreen ||= TCloudPhotoFullscreen.create({
     dialog: $("#preview-dialog"), container: $("#preview-stage-wrap"), button: $("#photo-fullscreen-toggle"),
@@ -385,7 +404,7 @@ function bindEvents() {
   $("#selection-favorite").addEventListener("click", () => { void toggleSelectedFavorites(); });
   $("#selection-password").addEventListener("click", openSelectedFolderSettings);
   $("#selection-lock").addEventListener("click", lockSelectedFolder);
-  $("#selection-download").addEventListener("click", startSelectedDownloads);
+  $("#selection-download").addEventListener("click", () => startSelectedDownloads("ダウンロード"));
   $("#selection-offline").addEventListener("click", saveSelectedOffline);
   $("#selection-share").addEventListener("click", () => {
     const { files, folders } = selectedItems();
@@ -1968,6 +1987,7 @@ async function clearLegacyPasskeyAdminKeys() {
 }
 
 function releaseSessionState() {
+  selectedPhotoShare?.reset();
   uploadVideoDetailsQueue.length = 0;
   uploadVideoDetailsController?.abort();
   void state.photoFullscreen?.exit();
@@ -4481,6 +4501,7 @@ async function toggleSelectedFavorites() {
 
 function syncSelectionBar() {
   const { files, folders } = selectedItems();
+  selectedPhotoShare?.resetUnless(folders.length ? [] : files);
   const fileCount = files.length;
   const folderCount = folders.length;
   const count = fileCount + folderCount;
@@ -4637,9 +4658,15 @@ function preserveListingAfterDeletion({ files = [], folders = [] } = {}) {
   requestAnimationFrame(() => scrollAppTo({ top: scrollY, left: scrollX, behavior: "auto" }));
 }
 
-async function startSelectedDownloads() {
-  const files = selectedItems().files;
+async function startSelectedDownloads(label) {
+  const { files, folders } = selectedItems();
   if (!files.length || state.downloadActive) return;
+  if (!folders.length && files.every(file => file.mediaKind === "image")
+      && selectedPhotoShare?.handle(files, { label, bulk: true, fallback: downloadSelectedFiles })) return;
+  await downloadSelectedFiles(files);
+}
+
+async function downloadSelectedFiles(files) {
   let targets;
   try {
     targets = await chooseDownloadTargets(files);
@@ -4648,6 +4675,34 @@ async function startSelectedDownloads() {
     return;
   }
   await executeDownloads(files, targets);
+}
+
+function reportPhotoShare(selector, message) {
+  const status = $(selector);
+  status.textContent = message;
+  status.hidden = !message;
+}
+
+async function readPhotoForSharing(file, signal) {
+  await recordDownloadEvent(file.id, "download_started");
+  signal.throwIfAborted();
+  const path = `${API}/files/${file.id}`;
+  let blob;
+  if (state.previewFileId === Number(file.id) && state.previewUrl.startsWith("blob:")) {
+    blob = await fetch(state.previewUrl, { signal }).then(response => response.blob());
+  } else if (Number(file.cryptoVersion) === 1) {
+    if (!file.fileKey) throw new Error("ファイルの暗号化鍵を解除できません。");
+    blob = await TCloudMedia.decryptToBlob(file, file.fileKey, TCloudSession.scopedUrl(`${path}/view`), { signal });
+  } else {
+    const response = await TCloudSession.fetch(`${path}/download`, { credentials: "same-origin", cache: "no-store", signal });
+    if (!response.ok) throw new Error("元画像を取得できませんでした。");
+    blob = await response.blob();
+  }
+  return new File([blob], file.name, { type: file.mimeType || blob.type });
+}
+
+function reportSharedPhotoDownloads(files) {
+  for (const file of files) void recordDownloadEvent(file.id, "download_completed");
 }
 
 async function downloadPreviewFile(file) {
@@ -8726,6 +8781,7 @@ function handlePreviewTouchEnd(event) {
 
 function requestPreviewClose() {
   if (!$("#preview-dialog").open || state.previewClosePending) return;
+  previewPhotoShare?.reset();
   state.previewLoadController?.abort();
   if (state.previewHistoryActive && history.state?.previewId && !state.handlingPopState) {
     state.previewClosePending = true;
@@ -8766,6 +8822,7 @@ function handlePreviewClosed() {
 }
 
 function clearPreviewUrl() {
+  previewPhotoShare?.reset();
   state.previewLoadController?.abort();
   state.previewLoadController = null;
   state.photoViewer?.destroy();

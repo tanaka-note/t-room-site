@@ -9,6 +9,7 @@
 .photo-dialog .preview-actions { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) auto; }
 .photo-dialog .preview-actions > * { min-height: 44px; }
 .photo-dialog .preview-actions > [hidden] { display: none; }
+.preview-photo-save-status { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
 .photo-zoom-toggle { position: absolute; z-index: 4; bottom: 12px; right: 12px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: white; background: rgba(9,17,20,.6); border: 1px solid rgba(255,255,255,.3); border-radius: 50%; }
 .photo-zoom-toggle:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .photo-zoom-toggle[aria-pressed="true"] .zoom-plus { display: none; }

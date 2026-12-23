@@ -10,7 +10,7 @@ import { handleWindowsUpdates, abortStaleWindowsUploads } from "./windows-update
 import { fileContentVersion } from "./file-version.js";
 
 const BASE_PATH = "/cloud";
-const APP_BUILD_ID = "cloud-85d89a07aa78";
+const APP_BUILD_ID = "cloud-cf417eeb74bf";
 const SESSION_COOKIE = "troom_cloud_session";
 const SHARE_SESSION_COOKIE = "troom_cloud_share_session";
 const SESSION_ALGORITHM = "HMAC";
@@ -3433,6 +3433,7 @@ async function serveAsset(request, env, url, path) {
     ["/upload-view.js", "/upload-view.js"],
     ["/preview-controls.js", "/preview-controls.js"],
     ["/photo-viewer.js", "/photo-viewer.js"],
+    ["/iphone-photo-share.js", "/iphone-photo-share.js"],
     ["/photo-fullscreen.js", "/photo-fullscreen.js"],
     ["/photo-viewer.css", "/photo-viewer.css"],
     ["/tlain-login.css", "/tlain-login.css"],

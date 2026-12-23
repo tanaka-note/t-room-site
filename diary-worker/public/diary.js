@@ -14,6 +14,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     replaceTextInRichDocument, sameTextMarks, tokenizeEditorDocument, tokenizeEntryTextWithLinks, withoutPhotoMarkers;
   let WEATHER_LABELS, createWeatherIcon, createUnsetWeatherIcon;
   let photoViewer, photoViewerPromise;
+  let originalPhotoShare;
   let photoSaver, photoSaverPromise;
   let viewerOpenRequest = 0;
   let entryOpenController = null;
@@ -379,7 +380,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
           selection: {
             get photos() { return state.viewerPhotos; },
             get index() { return state.viewerIndex; },
-            set index(value) { state.viewerIndex = value; }
+            set index(value) { originalPhotoShare?.reset(); state.viewerIndex = value; }
           },
           formatDate, formatBytes, canDelete: canDeleteViewerPhoto,
           loadImage: (image, photo, kind) => photoImages.bind(image, photo, kind, { eager: true }),
@@ -403,6 +404,20 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
     applyRouteState();await enterDiary(lastEncryptedSession);
   }
   function bindEvents() {
+    originalPhotoShare = globalThis.TlainIPhonePhotoShare?.create({
+      read: readOriginalPhotoForSharing,
+      report: message => {
+        const status = document.querySelector("#photo-original-save-status");
+        status.textContent = message;
+        status.hidden = !message;
+      }
+    });
+    elements.photoDownloadOriginal.addEventListener("click", event => {
+      const photo = state.viewerPhotos[state.viewerIndex];
+      if (!photo || !originalPhotoShare?.handle([photo], { label: "元画質で保存" })) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, { capture: true });
     if(encryptionRuntime){
       window.addEventListener('troom-session-expired',()=>{resetState();showLogin('ログイン状態が変わりました。パスキーでログインし直してください。');});
       window.addEventListener('troom-diary-data-changed',()=>{
@@ -3614,12 +3629,26 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   }
 
   function finishPhotoViewerClose() {
+    originalPhotoShare?.reset();
     viewerOpenRequest += 1;
     photoViewer?.cancelLoad();
     if (elements.photoViewerDialog.open) elements.photoViewerDialog.close();
     elements.photoViewerImage.removeAttribute("src");
     elements.photoViewerImage.hidden = true;
     elements.photoViewerStatus.hidden = true;
+  }
+
+  async function readOriginalPhotoForSharing(photo, signal) {
+    const blob = encryptionRuntime ? await encryptionRuntime.readPhoto(photo, "original", { signal }) :
+      await fetch(photo.originalUrl, { credentials: "same-origin", cache: "no-store", signal }).then(response => {
+        if (response.status === 401) {
+          resetState();
+          showLogin("ログインの有効期限が切れました。");
+        }
+        if (!response.ok) throw new Error("元画像を取得できませんでした。");
+        return response.blob();
+      });
+    return new File([blob], photo.fileName || "photo", { type: photo.contentType || blob.type });
   }
 
   function openViewerEntry() {
@@ -4638,6 +4667,7 @@ export async function startDiary(initialSession, deferredInstallPrompt = null, o
   }
 
   function resetState() {
+    originalPhotoShare?.reset();
     remoteRefreshPending=false;
     photoImages.reset();
     encryptionRuntime?.lock();

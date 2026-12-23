@@ -422,7 +422,7 @@ try {
 
   if (engine === chromium) {
     const native = await setup('share', 'iphone');
-    await native.click('#photo-save-start'); await text(native, '元画像を1枚準備');
+    await native.click('#photo-save-start'); await text(native, '元画像を10枚準備');
     await native.evaluate(() => { window.__holdShare = true; });
     await native.click('#photo-save-start');
     await native.waitForFunction(() => typeof window.__releaseShare === 'function');
@@ -434,7 +434,7 @@ try {
     await native.context().close();
   }
 
-  // iPhone Safari and iPhone Chrome both hand off exactly one original per tap.
+  // iPhone Safari and iPhone Chrome both hand off bounded batches of originals.
   for (const profile of ["iphone", "iphoneChrome"]) {
     const share = await setup("share", profile);
     // Touch input uses the same wheel and preserves cancellation semantics.
@@ -449,7 +449,7 @@ try {
     await share.waitForFunction(() => !document.getElementById("date-wheel-dialog").open);
     assert.equal(await share.locator("#photo-save-to").inputValue(), "2026-11-29");
     await share.waitForFunction(() => !document.getElementById("photo-save-start").disabled);
-    await share.click("#photo-save-start"); await text(share, "元画像を1枚準備");
+    await share.click("#photo-save-start"); await text(share, "元画像を10枚準備");
     assert.equal(await share.evaluate(() => window.__shares.length), 0);
     await share.evaluate(() => { window.__shareResult = "cancel"; });
     await share.click("#photo-save-start"); await text(share, "保存画面を閉じました");
@@ -459,10 +459,11 @@ try {
     await share.click("#photo-save-start"); await text(share, "実際に保存できたこと");
     assert.equal((await stored(share)).done.length, 0, "share resolution is not a saved-file receipt");
     const shares = await share.evaluate(() => window.__shares);
-    assert.ok(shares.every(call => call.active && call.files.length === 1));
-    assert.deepEqual(shares[1].files[0].bytes, [...raw]);
-    await share.click("#photo-save-start"); await text(share, "元画像を1枚準備");
-    assert.equal((await stored(share)).done.length, 1);
+    assert.ok(shares.every(call => call.active && call.files.length === 10));
+    assert.equal(new Set(shares[1].files.map(file => file.name)).size, 10);
+    assert.ok(shares[1].files.every(file => JSON.stringify(file.bytes) === JSON.stringify([...raw])));
+    await share.click("#photo-save-start"); await text(share, "元画像を2枚準備");
+    assert.equal((await stored(share)).done.length, 10);
     assert.ok(await share.locator("#photo-save-dialog").evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
     assert.equal(Object.hasOwn(await stored(share), "folderName"), false);
     assert.equal(await share.evaluate(() => window.__pickerCalls + window.__directoryCalls.length), 0, "iPhone never selects or creates a folder even if the API exists");
@@ -475,13 +476,13 @@ try {
     const download = share.waitForEvent("download");
     await share.click("#photo-save-start");
     assert.deepEqual(await readFile(await (await download).path()), raw);
-    assert.equal((await stored(share)).done.length, 1);
-    // Reload retries an unacknowledged image, never the previously saved one.
+    assert.equal((await stored(share)).done.length, 10);
+    // Reload retries the unacknowledged batch after the confirmed first ten images.
     await share.reload(); await open(share);
-    await share.click("#photo-save-start"); await text(share, "元画像を1枚準備");
-    assert.equal((await stored(share)).done.length, 1);
+    await share.click("#photo-save-start"); await text(share, "元画像を2枚準備");
+    assert.equal((await stored(share)).done.length, 10);
     await share.click("#photo-save-start"); await text(share, "実際に保存できたこと");
-    assert.equal((await share.evaluate(() => window.__shares))[0].files[0].name, "original (2).jpg");
+    assert.deepEqual((await share.evaluate(() => window.__shares))[0].files.map(file => file.name), ["original-11.jpg", "original-12.jpg"]);
     await logout(share);
     sessionName = "another-account";
     await share.reload(); await open(share);

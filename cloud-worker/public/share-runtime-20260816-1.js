@@ -3,6 +3,7 @@ const API = `/cloud/api/public/shares/${token}`;
 const DOUBLE_TAP_SEEK_SECONDS = 10;
 const DOUBLE_TAP_SEEK_CONTROLS_HOLD_MS = 900;
 const state = { info: null, targetKey: null, targetType: "", rootId: null, folderId: null, folderSelectionCount: 0, folderKeys: new Map(), path: [], folders: [], files: [], sort: "updated", sortDirection: "desc", sortUsesTypeDefaults: true, listMode: false, selected: null, selectedFiles: new Map(), selectionAnchorId: null, selectionCursorId: null, selecting: false, selectionHistoryActive: false, selectionClearBackPending: false, previewUrl: "", previewMediaToken: "", previewPlayer: null, previewPlaybackMode: "off", previewGeneration: 0, previewOrientationGeneration: 0, previewVideoFullscreenActive: false, previewHistoryActive: false, previewTapCandidate: null, previewLastPointerType: "mouse", previewDoubleTapSeekTimer: 0, previewDoubleTapSeekSequence: 0, handlingPopState: false, historyReady: false, downloadActive: false, downloadAbort: null, wakeLock: null };
+let previewPhotoShare, selectionPhotoShare;
 Object.assign(state, {query:"", kind:"", cards:new Map(), thumbnailTasks:new Map(), thumbnailActive:0,
   thumbnailGeneration:0, thumbnailFrame:0, thumbnailTimer:0, thumbnailRepairActive:0, expiryTimer:0, loadGeneration:0,
   previewClosePending:false, previewOrigin:null});
@@ -31,8 +32,27 @@ async function initialize() {
 
 function bindEvents() {
   bindPasswordVisibilityToggles();
+  const photoShare = globalThis.TlainIPhonePhotoShare;
+  previewPhotoShare = photoShare?.create({
+    read: readSharedPhoto,
+    report: message => {
+      const status = $("#shared-photo-save-status");
+      status.textContent = message;
+      status.hidden = !message;
+    },
+    onShared: reportSharedPhotos
+  });
+  selectionPhotoShare = photoShare?.create({
+    read: readSharedPhoto,
+    report: message => {
+      const status = $("#shared-selection-save-status");
+      status.textContent = message;
+      status.hidden = !message;
+    },
+    onShared: reportSharedPhotos
+  });
   document.addEventListener("troom:before-auto-update", (event) => {
-    if (state.downloadActive || document.querySelector("dialog[open]")) event.preventDefault();
+    if (state.downloadActive || selectionPhotoShare?.active || document.querySelector("dialog[open]")) event.preventDefault();
   });
   $("#unlock-form").addEventListener("submit", unlockShare);
   $("#download-button").addEventListener("click", downloadSelected);
@@ -506,6 +526,7 @@ function selectAllSharedFiles() {
 }
 
 function clearFileSelection(update = true, rewindHistory = update) {
+  selectionPhotoShare?.reset();
   const hadSelection = Boolean(state.selectedFiles.size);
   state.selectedFiles.clear();
   state.selectionAnchorId = null;
@@ -531,6 +552,7 @@ function clearSelectionWithoutRefresh() {
 }
 
 function syncFileSelection() {
+  if (selectionPhotoShare?.active) selectionPhotoShare.resetUnless([...state.selectedFiles.values()]);
   const count = state.selectedFiles.size;
   $("#share-selection-bar").hidden = count === 0;
   $("#share-selection-count").textContent = `${count}件を選択中`;
@@ -555,6 +577,7 @@ function resetShareThumbnails() {
 }
 
 function invalidateShare() {
+  selectionPhotoShare?.reset();
   state.loadGeneration += 1;
   state.loadController?.abort();
   clearTimeout(state.expiryTimer);
@@ -1284,14 +1307,28 @@ function clearSharedPreviewTapGesture() {
 
 async function downloadSelected() {
   const file = state.selected;
-  if (!file) return;
+  if (!file || state.downloadActive) return;
+  if (file.mediaKind === "image" && previewPhotoShare?.handle([file], { label: "ダウンロード" })) return;
   await downloadFiles([file], $("#download-button"), false);
 }
 
 async function downloadFileSelection() {
   const files = [...state.selectedFiles.values()];
-  if (!files.length) return;
+  if (!files.length || state.downloadActive) return;
+  if (files.every(file => file.mediaKind === "image") && selectionPhotoShare?.handle(files, {
+    label: "まとめて保存", bulk: true,
+    fallback: remaining => downloadFiles(remaining, $("#share-selection-download"), true)
+  })) return;
   await downloadFiles(files, $("#share-selection-download"), true);
+}
+
+async function readSharedPhoto(file, signal) {
+  const blob = await TCloudMedia.decryptToBlob(file, file.fileKey, `${API}/files/${file.id}/download`, { signal });
+  return new File([blob], TCloudMedia.safeFilename(file.name), { type: file.mimeType || blob.type });
+}
+
+function reportSharedPhotos(files) {
+  for (const file of files) void recordEvent(file.id, "download_completed");
 }
 
 async function downloadFiles(files, button, bulk) {
@@ -1494,6 +1531,7 @@ async function openHistory() {
 }
 
 function clearPreview() {
+  previewPhotoShare?.reset();
   const stage = $("#preview-stage");
   clearSharedPreviewTapGesture();
   stopSharedPreviewMediaElements(stage);

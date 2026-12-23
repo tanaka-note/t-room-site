@@ -60,22 +60,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="theme-color" content="#071426">
-  <meta name="tcloud-build" content="cloud-85d89a07aa78">
-  <meta name="troom-app-build" content="cloud-85d89a07aa78">
-  <meta name="troom-service-worker" content="/cloud/media-worker.js?v=cloud-85d89a07aa78">
+  <meta name="tcloud-build" content="cloud-cf417eeb74bf">
+  <meta name="troom-app-build" content="cloud-cf417eeb74bf">
+  <meta name="troom-service-worker" content="/cloud/media-worker.js?v=cloud-cf417eeb74bf">
   <meta name="application-name" content="T-Cloud Storage">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>T-Cloud Storage</title>
-  <link rel="manifest" href="/cloud/manifest.webmanifest?v=cloud-85d89a07aa78">
+  <link rel="manifest" href="/cloud/manifest.webmanifest?v=cloud-cf417eeb74bf">
   <link rel="icon" href="/cloud/icons/icon-192-v3.png?rev=20260811-3" sizes="192x192" type="image/png">
   <link rel="apple-touch-icon" href="/cloud/icons/apple-touch-icon-v3.png?rev=20260811-3">
-  <link rel="stylesheet" href="/cloud/cloud.css?v=cloud-85d89a07aa78">
-  <link rel="stylesheet" href="/cloud/photo-viewer.css?v=cloud-85d89a07aa78">
+  <link rel="stylesheet" href="/cloud/cloud.css?v=cloud-cf417eeb74bf">
+  <link rel="stylesheet" href="/cloud/photo-viewer.css?v=cloud-cf417eeb74bf">
   <meta name="troom-auto-update" content="enabled">
-  <link rel="stylesheet" href="/cloud/tlain-login.css?v=cloud-85d89a07aa78">
-  <script src="/cloud/tlain-login.js?v=cloud-85d89a07aa78" defer></script>
+  <link rel="stylesheet" href="/cloud/tlain-login.css?v=cloud-cf417eeb74bf">
+  <script src="/cloud/tlain-login.js?v=cloud-cf417eeb74bf" defer></script>
 </head>
 <body>
   <main id="boot-view" class="login-shell tlain-login-view" aria-label="T-Cloud Storageを準備中" aria-busy="true">
@@ -204,7 +204,7 @@
       </aside>
 
       <div id="selection-bar" class="selection-bar" hidden>
-        <div><strong id="selection-count" role="status">0件を選択中</strong><small>ダウンロードする項目を選択</small></div>
+        <div><strong id="selection-count" role="status">0件を選択中</strong><small>ダウンロードする項目を選択</small><p id="selection-photo-save-status" class="preview-photo-save-status" role="status" hidden></p></div>
         <div class="selection-actions">
           <button id="selection-clear" class="secondary-button" type="button">選択解除</button>
           <button id="selection-all" class="secondary-button" type="button">すべて選択</button>
@@ -326,6 +326,7 @@
     </dl>
     <div class="dialog-actions preview-actions">
       <p id="preview-notice" class="preview-notice" role="status" hidden></p>
+      <p id="preview-photo-save-status" class="preview-photo-save-status" role="status" hidden></p>
       <a id="download-link" class="primary-button" href="#">ダウンロード</a>
       <button id="delete-file-button" class="danger-button" type="button">削除</button>
       <button id="preview-pip" class="secondary-button" type="button" hidden>縮小</button>
@@ -337,6 +338,7 @@
           <button id="manual-thumbnail-button" class="secondary-button" type="button" hidden>サムネイル位置を変更</button>
         </div>
       </details>
+      <p id="preview-selection-save-status" class="preview-photo-save-status" role="status" hidden></p>
       <div id="photo-selection-actions" class="photo-selection-actions" hidden>
         <button id="preview-select" class="secondary-button" type="button" aria-pressed="false">この写真を選択</button>
         <button id="preview-download-selected" class="primary-button" type="button" hidden>選択分をダウンロード</button>
@@ -652,31 +654,32 @@
     </div>
   </dialog>
 
-  <script src="/cloud/vendor/argon2.umd.min.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/vendor/mpegts-1.8.0.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/ui.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/thumbnail-codec.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/crypto-vault.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/file-safety.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-range.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-format.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-remux.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/offline-store.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/display-cache.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/session-guard.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/media-client.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/assets/pwa-auto-update.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/security/passkey-client.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/listing-model.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/listing-view.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/search-input.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/selection-state.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/bulk-delete.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/transfer-progress.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/upload-view.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/preview-controls.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/photo-viewer.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/photo-fullscreen.js?v=cloud-85d89a07aa78" defer></script>
-  <script src="/cloud/cloud.js?v=cloud-85d89a07aa78" defer></script>
+  <script src="/cloud/vendor/argon2.umd.min.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/vendor/mpegts-1.8.0.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/ui.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/thumbnail-codec.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/crypto-vault.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/file-safety.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-range.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-format.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-remux.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/offline-store.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/display-cache.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/session-guard.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/media-client.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/assets/pwa-auto-update.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/security/passkey-client.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/listing-model.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/listing-view.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/search-input.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/selection-state.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/bulk-delete.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/transfer-progress.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/upload-view.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/preview-controls.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/photo-viewer.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/iphone-photo-share.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/photo-fullscreen.js?v=cloud-cf417eeb74bf" defer></script>
+  <script src="/cloud/cloud.js?v=cloud-cf417eeb74bf" defer></script>
 </body>
 </html>
