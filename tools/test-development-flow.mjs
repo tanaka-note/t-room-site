@@ -154,7 +154,12 @@ test('Cloud media release gate isolates platform-specific WebKit diagnostics', (
   const macJob = workflow.slice(workflow.indexOf('  cloud-webkit-macos:'), workflow.indexOf('\n  android:'));
   assert.match(workflow, /cloud_macos_runner:[\s\S]*options: \[macos-26, macos-26-intel\]/);
   assert.match(macJob, /runs-on: \$\{\{ inputs\.cloud_macos_runner \|\| 'macos-26' \}\}/);
-  assert.match(macJob, /Install FFmpeg and FFplay on Intel macOS\r?\n\s+if: runner\.arch == 'X64'/);
+  const intelTools = macJob.slice(macJob.indexOf('      - name: Install prebuilt Intel macOS test tools'), macJob.indexOf('      - name: Install Cloud verification dependencies'));
+  assert.match(intelTools, /Install prebuilt Intel macOS test tools\r?\n\s+if: runner\.arch == 'X64'/);
+  assert.match(intelTools, /coreutils = \{ version = "==9\.12", build = "had63097_0" \}/);
+  assert.match(intelTools, /expose gtimeout timeout/);
+  assert.match(intelTools, /switchaudio-osx\/1\.2\.2\/SwitchAudioSource/);
+  assert.doesNotMatch(intelTools, /brew install/);
   assert.match(macJob, /Calibrate actual audio output independently of WebKit\r?\n\s+env:/);
   assert.match(macJob, /Cloud macOS WebKit full media regression\r?\n\s+if: \$\{\{ !cancelled\(\) \}\}\r?\n\s+env:/);
   assert.match(macJob, /Install isolated current macOS WebKit comparison\r?\n\s+if: github\.event_name == 'workflow_dispatch'\r?\n\s+continue-on-error: true/);
