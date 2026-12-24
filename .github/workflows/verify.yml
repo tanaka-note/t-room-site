@@ -244,15 +244,16 @@ jobs:
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: '11.19.0'
-      - name: Install FFmpeg and FFplay on Apple Silicon
+      - name: Install Apple Silicon macOS test tools
         if: runner.arch == 'ARM64'
         run: |
-          brew install ffmpeg-full
+          brew install ffmpeg-full switchaudio-osx coreutils
           echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
-      - name: Install FFmpeg and FFplay on Intel macOS
+      - name: Install prebuilt Intel macOS test tools
         if: runner.arch == 'X64'
+        timeout-minutes: 6
         run: |
-          # Homebrew does not ship an Intel bottle for ffmpeg-full.
+          # Use prebuilt Intel packages to avoid compiling Homebrew dependencies.
           media="$(mktemp -d "$RUNNER_TEMP/cloud-media.XXXXXX")"
           curl --fail --silent --show-error --location \
             https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-apple-darwin.tar.gz \
@@ -266,16 +267,43 @@ jobs:
 
           [dependencies]
           ffmpeg = { version = "==9.1.0", build = "gpl_h7d80a67_102" }
+          coreutils = { version = "==9.12", build = "had63097_0" }
           TOML
           "$media/pixi" install --manifest-path "$media/pixi.toml"
-          echo "$media/.pixi/envs/default/bin" >> "$GITHUB_PATH"
-      - name: Install native platform comparison dependencies
+          mkdir "$media/tools"
+          expose() {
+            test -x "$media/.pixi/envs/default/bin/$2"
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$media/.pixi/envs/default/bin/$2" > "$media/tools/$1"
+            chmod +x "$media/tools/$1"
+          }
+          expose ffmpeg ffmpeg
+          expose ffplay ffplay
+          expose gtimeout timeout
+
+          # Use the relocatable x86-64 bottle of SwitchAudioSource.
+          digest=609bfbee688f729a9451de9d76b80d403381f9448d15a5ab6f5dd3e16e05a945
+          registry_token="$(curl --fail --silent --show-error \
+            'https://ghcr.io/token?service=ghcr.io&scope=repository%3Ahomebrew%2Fcore%2Fswitchaudio-osx%3Apull' | \
+            node -e 'const {token} = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (!token) process.exit(1); process.stdout.write(token);')"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $registry_token" \
+            "https://ghcr.io/v2/homebrew/core/switchaudio-osx/blobs/sha256:$digest" \
+            --output "$media/switchaudio.tar.gz"
+          printf '%s  %s\n' "$digest" "$media/switchaudio.tar.gz" | shasum -a 256 -c -
+          tar -xOzf "$media/switchaudio.tar.gz" switchaudio-osx/1.2.2/SwitchAudioSource > "$media/tools/SwitchAudioSource"
+          chmod +x "$media/tools/SwitchAudioSource"
+          echo "$media/tools" >> "$GITHUB_PATH"
+      - name: Install Cloud verification dependencies
+        timeout-minutes: 5
+        run: node tools/install-verify-dependencies.mjs cloud
+      - name: Install the prebuilt BlackHole audio device
+        timeout-minutes: 5
+        run: brew install --cask blackhole-2ch
+      - name: Configure the native audio loopback
+        timeout-minutes: 3
         run: |
-          node tools/install-verify-dependencies.mjs cloud
           ffmpeg -version
           ffplay -version
-          brew install switchaudio-osx coreutils
-          brew install blackhole-2ch
+          gtimeout --version
           sudo killall -9 coreaudiod
           for attempt in {1..10}; do
             if SwitchAudioSource -a -t output | grep -Fx 'BlackHole 2ch'; then break; fi
@@ -286,7 +314,9 @@ jobs:
           SwitchAudioSource -c -t output
           mkdir -p tmp
           clang -O2 -std=c11 -Wall -framework CoreAudio -framework CoreFoundation cloud-worker/tests/media-audio-loopback.c -o tmp/ci-audio-loopback
-          pnpm --dir diary-worker exec playwright install webkit
+      - name: Install the pinned WebKit browser
+        timeout-minutes: 5
+        run: pnpm --dir diary-worker exec playwright install webkit
       - name: Calibrate actual audio output independently of WebKit
         env:
           CI: 'true'
