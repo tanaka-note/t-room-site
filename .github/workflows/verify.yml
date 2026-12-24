@@ -10,6 +10,11 @@ on:
         type: choice
         default: none
         options: [none, site, cloud, security, diary, billing, inventory, payments, household, calendar, portfolio, workout, study-log]
+      cloud_macos_runner:
+        description: 'macOS runner for the Cloud WebKit tests'
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-26-intel]
 permissions:
   contents: read
 concurrency:
@@ -224,7 +229,7 @@ jobs:
   cloud-webkit-macos:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.node), 'cloud')
-    runs-on: macos-26
+    runs-on: ${{ inputs.cloud_macos_runner || 'macos-26' }}
     timeout-minutes: 30
     env:
       TROOM_AUDIO_LOOPBACK: BlackHole 2ch
@@ -239,12 +244,38 @@ jobs:
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: '11.19.0'
+      - name: Install FFmpeg and FFplay on Apple Silicon
+        if: runner.arch == 'ARM64'
+        run: |
+          brew install ffmpeg-full
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+      - name: Install FFmpeg and FFplay on Intel macOS
+        if: runner.arch == 'X64'
+        run: |
+          # Homebrew does not ship an Intel bottle for ffmpeg-full.
+          media="$(mktemp -d "$RUNNER_TEMP/cloud-media.XXXXXX")"
+          curl --fail --silent --show-error --location \
+            https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-apple-darwin.tar.gz \
+            --output "$media/pixi.tar.gz"
+          printf '%s  %s\n' e1c337222f6f89d53a49ac68c06588c399e83480369689393cf5209f857b1672 "$media/pixi.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$media/pixi.tar.gz" -C "$media"
+          cat > "$media/pixi.toml" <<'TOML'
+          [workspace]
+          channels = ["conda-forge"]
+          platforms = ["osx-64"]
+
+          [dependencies]
+          ffmpeg = { version = "==9.1.0", build = "gpl_h7d80a67_102" }
+          TOML
+          "$media/pixi" install --manifest-path "$media/pixi.toml"
+          echo "$media/.pixi/envs/default/bin" >> "$GITHUB_PATH"
       - name: Install native platform comparison dependencies
         run: |
           node tools/install-verify-dependencies.mjs cloud
-          brew install ffmpeg-full switchaudio-osx coreutils
+          ffmpeg -version
+          ffplay -version
+          brew install switchaudio-osx coreutils
           brew install blackhole-2ch
-          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
           sudo killall -9 coreaudiod
           for attempt in {1..10}; do
             if SwitchAudioSource -a -t output | grep -Fx 'BlackHole 2ch'; then break; fi
